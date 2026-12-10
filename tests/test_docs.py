@@ -1,9 +1,11 @@
 """AC3/AC4 与文档一致性：章节、对比维度、审计字段表、时序图产物。"""
 
+import hashlib
 import os
 import re
 import sys
 import unittest
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +25,27 @@ DIAGRAM_NAMES = (
     "02-draft-review-queue",
     "03-external-send-blocked",
 )
+
+
+def png_chunks(data: bytes):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise AssertionError("不是 PNG")
+    pos = 8
+    while pos < len(data):
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        ctype = data[pos + 4:pos + 8]
+        payload = data[pos + 8:pos + 8 + length]
+        crc = int.from_bytes(data[pos + 8 + length:pos + 12 + length], "big")
+        if zlib.crc32(ctype + payload) & 0xFFFFFFFF != crc:
+            raise AssertionError("chunk CRC 不匹配: " + ctype.decode("latin-1"))
+        yield ctype, payload
+        pos += 12 + length
+
+
+def readme_manifest_rows() -> list[str]:
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = text.split("## 复现清单", 1)[1].split("### 三条复现命令", 1)[0]
+    return [line for line in section.splitlines() if line.startswith("| `")]
 
 
 def png_size(path: Path) -> tuple[int, int]:
@@ -69,7 +92,7 @@ class DocsTest(unittest.TestCase):
 
     def test_architecture_explains_external_send(self):
         text = ARCHITECTURE.read_text(encoding="utf-8")
-        for token in ("external_send", "复核队列", "pending", "approved", "rejected", "executed"):
+        for token in ("external_send", "复核队列", "pending", "approved", "executing", "executed", "failed", "rejected"):
             self.assertIn(token, text)
 
     def test_comparison_covers_four_dimensions_and_recommendation(self):
@@ -83,7 +106,7 @@ class DocsTest(unittest.TestCase):
         text = GRADING.read_text(encoding="utf-8")
         for token in ("read_only", "draft_write", "external_send"):
             self.assertIn(token, text)
-        for token in ("pending", "approved", "rejected", "executed"):
+        for token in ("pending", "approved", "executing", "executed", "failed", "rejected"):
             self.assertIn(token, text)
         self.assertIn("拒绝行为", text)
 
@@ -122,7 +145,8 @@ class DocsTest(unittest.TestCase):
         doc = DOCS / "diagrams.md"
         self.assertTrue(doc.is_file(), doc.name)
         text = doc.read_text(encoding="utf-8")
-        for token in ("mermaid-cli", "playwright", "render_diagrams.py"):
+        for token in ("mermaid-cli", "playwright", "render_diagrams.py",
+                      "stamp_diagram_sources.py", "verify_diagram_sources.py", "SourceSHA256"):
             self.assertIn(token, text)
         self.assertIn("diagrams_mode=prebuilt", text)
         self.assertIn("docs/diagrams.md", (ROOT / "README.md").read_text(encoding="utf-8"))
@@ -143,6 +167,32 @@ class DocsTest(unittest.TestCase):
             "python scripts/verify_artifacts.py",
         ):
             self.assertIn(command, text)
+
+    def test_repository_file_count_is_self_consistent(self):
+        rows = readme_manifest_rows()
+        files = []
+        for path in ROOT.rglob("*"):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(ROOT)
+            if any(part in {".git", "__pycache__", ".pytest_cache"} for part in rel.parts):
+                continue
+            files.append(rel.as_posix())
+        self.assertEqual(len(files), len(rows) + 1,
+                         "入库文件总数应等于受控文件数 + README.md 自身")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("入库文件共 " + str(len(files)) + " 个 = 受控文件 " + str(len(rows)) + " 个", readme)
+        self.assertIn("files=" + str(len(files)) + " controlled=" + str(len(rows)), readme)
+
+    def test_pngs_embed_source_sha256(self):
+        for name in DIAGRAM_NAMES:
+            source = DIAGRAMS / (name + ".mmd")
+            image = DIAGRAMS / (name + ".png")
+            expected = hashlib.sha256(source.read_bytes()).hexdigest()
+            values = [payload.split(b"\x00", 1)[1].decode("ascii")
+                      for ctype, payload in png_chunks(image.read_bytes())
+                      if ctype == b"tEXt" and payload.startswith(b"SourceSHA256\x00")]
+            self.assertEqual(values, [expected], name)
 
     def test_permission_semantics_are_documented(self):
         architecture = ARCHITECTURE.read_text(encoding="utf-8")

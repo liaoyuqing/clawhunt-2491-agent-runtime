@@ -40,7 +40,7 @@
 | --- | --- | --- | --- | --- |
 | `read_only` | 见第三节 | 运行时直接调用 handler，返回结果 | 未登记、未声明、越权、超时、超额时直接拒绝，handler 不被调用 | `success` / `denied` / `failed` |
 | `draft_write` | 见第三节 | handler 以 `publish=False` 执行，只写草稿；随后创建复核条目 | 同上；草稿写入失败按 `failed` 记录，不重试 | `queued` / `denied` / `failed` |
-| `external_send` | 见第三节 | **不调用 handler**，只创建复核条目；人工批准后由队列执行一次 | 任何直调都抛 `DirectExecutionForbidden`；未批准执行抛 `item_not_approved` | `queued` / `approved` / `rejected` / `executed` / `denied` |
+| `external_send` | 见第三节 | **不调用 handler**，只创建复核条目；人工批准后由队列执行一次 | 任何直调都抛 `DirectExecutionForbidden`；未批准执行抛 `item_not_approved` | `queued` / `approved` / `executing` / `executed` / `failed` / `rejected` / `denied` |
 
 注意最后一行：外发工具的 handler 在“计划执行”阶段一次都不会被调用。这不是靠约定，而是执行分支里
 没有通向 handler 的代码路径（见 `reference/executor.py` 的 `_dispatch`）。
@@ -104,24 +104,31 @@
 
 ## 八、复核队列状态机
 
-状态集合：`pending`、`approved`、`rejected`、`executed`。`rejected` 与 `executed` 是终态，不可回退。
+状态集合：`pending`、`approved`、`executing`、`executed`、`failed`、`rejected`。
+`executing` 是执行中的中间态，`executed`、`failed`、`rejected` 是终态；`failed` 不回退到 `approved`，
+崩溃或执行失败后不自动重试，人工重新发起必须新建队列条目。
 
 | 当前状态 | 动作 | 操作人 | 守卫条件 | 下一状态 | 审计 status |
 | --- | --- | --- | --- | --- | --- |
 | `pending` | 批准 | 复核人 | 具备 `<permission_point>.approve`；非发起人；同 org | `approved` | `approved` |
 | `pending` | 驳回 | 复核人 | 同上，另需填写理由 | `rejected` | `rejected` |
-| `approved` | 执行 | 运行时（人工触发） | 条目已批准 | `executed` | `executed` |
-| `approved` | 执行失败 | 运行时 | handler 抛错 | `approved`（保持可重试） | `failed` |
+| `approved` | 认领执行 | 运行时（人工触发） | 锁内确认仍是 `approved`，随即置 `executing` | `executing` | `executing` |
+| `executing` | 执行成功 | 运行时 | handler 正常返回 | `executed` | `executed` |
+| `executing` | 执行失败 | 运行时 | handler 抛错 | `failed`（终态，不可重试） | `failed` |
 | `rejected` | 任意 | 任意 | 终态 | 不变 | `denied` |
 | `executed` | 任意 | 任意 | 终态 | 不变 | `denied` |
-| `pending` | 直接执行 | 任意 | 未批准 | 不变 | `denied` |
+| `pending` / `approved` / `executing` / `executed` / `failed` / `rejected` | 直接执行 | 任意 | 非 `approved` | 不变 | `denied` |
+| `failed` | 任意 | 任意 | 终态 | 不变 | `denied` |
 
 实现补充：
 
 - **自批禁止**：审批人与发起人相同即拒绝，避免“自己写草稿自己放行”。
 - **职责分离**：审批权限点（`.approve`）与调用权限点分离，能发起不等于能放行。
 - **跨组织禁止**：审批人 org 必须与条目 org 相同，跨组织审批一律拒绝。
-- **失败可重试**：执行失败不回退状态，保留 `approved`，由人工再次触发；每次失败都留 `failed` 审计。
+- **执行至多一次**：`execute()` 在同一把 `threading.RLock` 内完成「检查 `approved` → 置 `executing` → 记 `executing` 审计」，
+  随后在锁外调用 handler。并发执行同一 `queue_id` 时只有一个线程能认领，另一个得到 `item_not_approved`，handler 调用计数恒为 1。
+- **失败即终态**：handler 抛错后条目落到 `FAILED`，写 `failed` 审计并抛 `ReviewExecutionError`；再次执行抛 `item_not_approved`，
+  不会二次外发。进程在 `executing` 中崩溃同样不重试，人工重新发起需新建条目。
 - **重复决议**：对非 `pending` 条目再次批准或驳回，拒绝码固定为 `item_not_pending`。
 - **幂等**：同一 `queue_id` 成功执行后再次执行会被终态挡住，不会重复外发。
 
@@ -143,7 +150,7 @@
 | 发起人自批 | `self_approval_forbidden` | 是 | 审批人 id 与拒绝码 |
 | 审批人缺权限点 | `approver_permission_missing` | 是 | 缺失的 `.approve` 权限点 |
 | 审批人跨组织 | `approver_org_mismatch` | 是 | 拒绝码 |
-| 复核执行失败 | `execution_failed` | 是 | 异常类型名，条目保持可重试 |
+| 复核执行失败 | `execution_failed` | 是 | 异常类型名，条目落到 `failed` 终态，不重试 |
 
 所有拒绝都返回稳定拒绝码，不把内部堆栈、SQL、上游响应体透给调用方；
 完整上下文只进审计，供复盘使用。

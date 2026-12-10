@@ -1,12 +1,15 @@
 """复核队列：external_send 与 draft_write 的唯一人工出口。
 
-状态机固定为 pending -> approved | rejected，approved -> executed；
-rejected 与 executed 是终态。审批人与发起人不能是同一人，审批权限点与
-执行权限点分离，保证"能发起"不等于"能放行"。
+状态机固定为 pending -> approved | rejected，approved -> executing -> executed | failed；
+rejected、executed 与 failed 是终态，执行至多一次。执行认领（approved -> executing）与
+状态迁移都在同一把锁内完成，handler 在锁外调用，避免并发审批/执行导致二次外发；
+执行失败落到 FAILED 终态，不回退到 approved，因此不会被自动或人工重试。
+审批人与发起人不能是同一人，审批权限点与执行权限点分离，保证"能发起"不等于"能放行"。
 """
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -56,17 +59,23 @@ class ReviewItem:
     decided_at: str | None = None
     decided_by: str | None = None
     decision_note: str = ""
+    execution_started_at: str | None = None
     executed_at: str | None = None
     result_digest: str | None = None
 
 
 class ReviewQueue:
-    """队列只负责状态与出口；它不决定等级，等级由注册表固定。"""
+    """队列只负责状态与出口；它不决定等级，等级由注册表固定。
+
+    所有状态检查与状态迁移都在同一把可重入锁内完成；handler 调用放在锁外，
+    这样"检查 approved + 置 executing"是原子的，并发调用只有一个能认领成功。
+    """
 
     def __init__(self, registry: ToolRegistry, audit: AuditLog) -> None:
         self._registry = registry
         self._audit = audit
         self._items: dict[str, ReviewItem] = {}
+        self._lock = threading.RLock()
 
     def create(
         self,
@@ -78,66 +87,73 @@ class ReviewQueue:
         spec: ToolSpec,
         payload: Mapping[str, Any],
     ) -> ReviewItem:
-        item = ReviewItem(
-            queue_id="rq-" + uuid.uuid4().hex[:10],
-            run_id=run_id,
-            step_index=step_index,
-            agent_id=agent.agent_id,
-            tool_name=spec.name,
-            side_effect=spec.side_effect,
-            dispatch_mode=spec.dispatch_mode.value,
-            permission_point=spec.permission_point,
-            payload=dict(payload),
-            initiator_id=principal.actor_id,
-            org_id=principal.org_id,
-            site_id=principal.site_id,
-            model_alias=agent.model_alias,
-            input_digest=digest(payload),
-            input_summary=summarise(payload),
-        )
-        self._items[item.queue_id] = item
-        return item
+        with self._lock:
+            item = ReviewItem(
+                queue_id="rq-" + uuid.uuid4().hex[:10],
+                run_id=run_id,
+                step_index=step_index,
+                agent_id=agent.agent_id,
+                tool_name=spec.name,
+                side_effect=spec.side_effect,
+                dispatch_mode=spec.dispatch_mode.value,
+                permission_point=spec.permission_point,
+                payload=dict(payload),
+                initiator_id=principal.actor_id,
+                org_id=principal.org_id,
+                site_id=principal.site_id,
+                model_alias=agent.model_alias,
+                input_digest=digest(payload),
+                input_summary=summarise(payload),
+            )
+            self._items[item.queue_id] = item
+            return item
 
     def get(self, queue_id: str) -> ReviewItem:
-        if queue_id not in self._items:
-            raise QueueError("queue_item_missing", queue_id)
-        return self._items[queue_id]
+        with self._lock:
+            if queue_id not in self._items:
+                raise QueueError("queue_item_missing", queue_id)
+            return self._items[queue_id]
 
     def pending(self) -> list[ReviewItem]:
-        return [item for item in self._items.values() if item.status is QueueStatus.PENDING]
+        with self._lock:
+            return [item for item in self._items.values() if item.status is QueueStatus.PENDING]
 
     def counts(self) -> dict[str, int]:
-        result = {status.value: 0 for status in QueueStatus}
-        for item in self._items.values():
-            result[item.status.value] += 1
-        return result
+        with self._lock:
+            result = {status.value: 0 for status in QueueStatus}
+            for item in self._items.values():
+                result[item.status.value] += 1
+            return result
 
     def approve(self, queue_id: str, approver: Principal) -> ReviewItem:
-        item = self.get(queue_id)
-        self._guard(item, approver)
-        item.status = QueueStatus.APPROVED
-        item.decided_at = utc_now()
-        item.decided_by = approver.actor_id
-        self._record(item, "approved", approver_id=approver.actor_id, output_summary="复核通过，等待执行")
-        return item
+        with self._lock:
+            item = self.get(queue_id)
+            self._guard(item, approver)
+            item.status = QueueStatus.APPROVED
+            item.decided_at = utc_now()
+            item.decided_by = approver.actor_id
+            self._record(item, "approved", approver_id=approver.actor_id, output_summary="复核通过，等待执行")
+            return item
 
     def reject(self, queue_id: str, approver: Principal, reason: str = "") -> ReviewItem:
-        item = self.get(queue_id)
-        self._guard(item, approver)
-        item.status = QueueStatus.REJECTED
-        item.decided_at = utc_now()
-        item.decided_by = approver.actor_id
-        item.decision_note = reason[:200]
-        self._record(item, "rejected", approver_id=approver.actor_id, output_summary=item.decision_note)
-        return item
+        with self._lock:
+            item = self.get(queue_id)
+            self._guard(item, approver)
+            item.status = QueueStatus.REJECTED
+            item.decided_at = utc_now()
+            item.decided_by = approver.actor_id
+            item.decision_note = reason[:200]
+            self._record(item, "rejected", approver_id=approver.actor_id, output_summary=item.decision_note)
+            return item
 
     def execute(self, queue_id: str) -> Any:
-        """只有 approved 的条目可以执行；外发工具也只有这一条执行通路。"""
+        """只有 approved 的条目可以执行；认领成功后状态立即变为 executing。
 
-        item = self.get(queue_id)
-        if item.status is not QueueStatus.APPROVED:
-            raise QueueStateError("item_not_approved", item.status.value)
+        认领与状态迁移在锁内，handler 在锁外调用；失败落到 FAILED 终态，不重试。
+        """
+
         started = time.monotonic()
+        item = self._claim(queue_id)
         context = ExecutionContext(
             run_id=item.run_id,
             step_index=item.step_index,
@@ -148,26 +164,49 @@ class ReviewQueue:
         try:
             result = self._registry.handler(item.tool_name)(item.payload, context)
         except Exception as exc:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            with self._lock:
+                item.status = QueueStatus.FAILED
+                item.result_digest = None
+                self._record(
+                    item,
+                    "failed",
+                    approver_id=item.decided_by,
+                    deny_code="execution_failed",
+                    output_summary=type(exc).__name__,
+                    duration_ms=duration_ms,
+                )
+            raise ReviewExecutionError("复核执行失败: " + item.queue_id) from exc
+        duration_ms = int((time.monotonic() - started) * 1000)
+        with self._lock:
+            item.status = QueueStatus.EXECUTED
+            item.executed_at = utc_now()
+            item.result_digest = digest(result)
             self._record(
                 item,
-                "failed",
+                "executed",
                 approver_id=item.decided_by,
-                deny_code="execution_failed",
-                output_summary=type(exc).__name__,
-                duration_ms=int((time.monotonic() - started) * 1000),
+                output_value=result,
+                duration_ms=duration_ms,
             )
-            raise ReviewExecutionError("复核执行失败: " + item.queue_id) from exc
-        item.status = QueueStatus.EXECUTED
-        item.executed_at = utc_now()
-        item.result_digest = digest(result)
-        self._record(
-            item,
-            "executed",
-            approver_id=item.decided_by,
-            output_value=result,
-            duration_ms=int((time.monotonic() - started) * 1000),
-        )
         return result
+
+    def _claim(self, queue_id: str) -> ReviewItem:
+        """锁内完成"检查 approved + 置 executing + 记 executing 审计"，返回已认领条目。"""
+
+        with self._lock:
+            item = self.get(queue_id)
+            if item.status is not QueueStatus.APPROVED:
+                raise QueueStateError("item_not_approved", item.status.value)
+            item.status = QueueStatus.EXECUTING
+            item.execution_started_at = utc_now()
+            self._record(
+                item,
+                "executing",
+                approver_id=item.decided_by,
+                output_summary="人工确认，开始执行；执行至多一次",
+            )
+            return item
 
     def _guard(self, item: ReviewItem, approver: Principal) -> None:
         """拒绝也要留痕：先写 denied 审计，再抛错给调用方。"""
@@ -235,4 +274,3 @@ class ReviewQueue:
             ended_at=now,
             model_alias=item.model_alias,
         ))
-

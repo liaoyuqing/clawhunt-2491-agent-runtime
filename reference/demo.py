@@ -228,7 +228,7 @@ def main() -> int:
         ("人工批准前外发调用次数为 0", send_calls_before_approval == 0),
         ("人工批准前发布草稿数为 0", published_before_approval == 0),
         ("两个复核条目均已执行", draft_item.status.value == "executed" and mail_item.status.value == "executed"),
-        ("审计覆盖 3 个步骤、2 次越权拒绝与 4 次复核动作", len(audit.records) == 9),
+        ("审计覆盖 3 个步骤、2 次越权拒绝、4 次复核动作与 2 次执行开始", len(audit.records) == 11),
     ]
     for label, ok in checks:
         print(("[ok] " if ok else "[fail] ") + label)

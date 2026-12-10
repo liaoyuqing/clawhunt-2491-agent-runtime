@@ -14,11 +14,15 @@
 """
 
 import argparse
+import hashlib
 import html
 import sys
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from stamp_diagram_sources import stamp_png  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
 
 WIDTH = 1400
 MIN_HEIGHT = 620
@@ -77,7 +81,9 @@ def main() -> int:
             page.wait_for_timeout(400)
             target = diagrams / (src.stem + ".png")
             page.locator("#canvas").screenshot(path=str(target))
-            print("已渲染 " + target.name)
+            digest = hashlib.sha256(src.read_bytes()).hexdigest()
+            target.write_bytes(stamp_png(target.read_bytes(), digest))
+            print("已渲染并绑定源哈希 " + target.name)
         browser.close()
     return 0
 

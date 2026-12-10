@@ -1,7 +1,8 @@
-"""AC2：复核队列状态机 pending -> approved/rejected -> executed。"""
+"""AC2：复核队列状态机 pending -> approved/rejected，approved -> executing -> executed/failed。"""
 
 import os
 import sys
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +31,7 @@ class QueueTest(unittest.TestCase):
         self.assertIs(self.item.status, QueueStatus.EXECUTED)
         self.assertEqual(self.env.calls["send"], 1)
         statuses = [record["status"] for record in self.env.audit.records]
-        self.assertEqual(statuses, ["queued", "approved", "executed"])
+        self.assertEqual(statuses, ["queued", "approved", "executing", "executed"])
 
     def test_execute_before_approve_is_refused(self):
         with self.assertRaises(QueueStateError) as ctx:
@@ -75,17 +76,68 @@ class QueueTest(unittest.TestCase):
             self.env.queue.execute(self.item.queue_id)
         self.assertEqual(self.env.calls["send"], 0)
 
-    def test_execution_failure_keeps_approved_for_retry(self):
+    def test_failed_execution_is_terminal_and_not_retryable(self):
         def boom(payload, context):
+            self.env.calls["send"] += 1
             raise RuntimeError("channel down")
 
         self.env.registry._tools["mail.send"] = (self.env.registry.get("mail.send"), boom)
         self.env.queue.approve(self.item.queue_id, self.env.reviewer)
         with self.assertRaises(ReviewExecutionError):
             self.env.queue.execute(self.item.queue_id)
-        self.assertIs(self.item.status, QueueStatus.APPROVED)
+        self.assertIs(self.item.status, QueueStatus.FAILED)
         self.assertEqual(self.env.audit.records[-1]["status"], "failed")
         self.assertEqual(self.env.audit.records[-1]["deny_code"], "execution_failed")
+        with self.assertRaises(QueueStateError) as ctx:
+            self.env.queue.execute(self.item.queue_id)
+        self.assertEqual(ctx.exception.code, "item_not_approved")
+        self.assertEqual(self.env.calls["send"], 1)
+        statuses = [record["status"] for record in self.env.audit.records]
+        self.assertEqual(statuses, ["queued", "approved", "executing", "failed"])
+
+    def test_execute_is_at_most_once_under_concurrent_calls(self):
+        barrier = threading.Barrier(2)
+        entered = threading.Event()
+        release = threading.Event()
+
+        def slow_send(payload, context):
+            self.env.calls["send"] += 1
+            entered.set()
+            release.wait(5)
+            return {"sent": True}
+
+        self.env.registry._tools["mail.send"] = (self.env.registry.get("mail.send"), slow_send)
+        self.env.queue.approve(self.item.queue_id, self.env.reviewer)
+        outcomes: list[str] = []
+
+        def attempt() -> None:
+            barrier.wait(5)
+            try:
+                self.env.queue.execute(self.item.queue_id)
+                outcomes.append("ok")
+            except QueueStateError as exc:
+                outcomes.append(exc.code)
+
+        first = threading.Thread(target=attempt)
+        second = threading.Thread(target=attempt)
+        first.start()
+        second.start()
+        self.assertTrue(entered.wait(5), "handler 未被调用")
+        release.set()
+        first.join(5)
+        second.join(5)
+        self.assertEqual(sorted(outcomes), ["item_not_approved", "ok"])
+        self.assertEqual(self.env.calls["send"], 1)
+        self.assertIs(self.item.status, QueueStatus.EXECUTED)
+
+    def test_execution_started_audit_is_written(self):
+        self.env.queue.approve(self.item.queue_id, self.env.reviewer)
+        self.env.queue.execute(self.item.queue_id)
+        started = [r for r in self.env.audit.records if r["status"] == "executing"]
+        self.assertEqual(len(started), 1)
+        self.assertEqual(started[0]["queue_id"], self.item.queue_id)
+        self.assertIsNone(started[0]["deny_code"])
+        self.assertIn("至多一次", started[0]["output_summary"])
 
     def test_missing_queue_id(self):
         with self.assertRaises(QueueError):

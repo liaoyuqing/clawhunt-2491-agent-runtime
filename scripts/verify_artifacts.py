@@ -10,11 +10,16 @@
 3. 三张 PNG 的 IHDR 宽高与清单一致，三份 Mermaid 源文件都在；
 4. 三份文档的关键锚点仍在：架构六部分、分级五道闸门与拒绝矩阵、审计 25 字段表。
 5. 图产物校验全程不依赖 Playwright：只读 PNG 头部与清单里的字节/哈希，末行标注
-   diagrams_mode=prebuilt，表示校验的是仓库内已提交的预置图（不重新渲染）。
+   diagrams_mode=prebuilt，表示校验的是仓库内已提交的预置图（不重新渲染）；
+6. PNG 内嵌的 tEXt 块 SourceSHA256 必须等于同名 .mmd 源文件字节的 sha256（复用
+   scripts/verify_diagram_sources.py 的块解析与 CRC 校验），末行 bound=3 为绑定通过数。
 
 任何一项不一致都只打印第一处差异，退出码非 0。全部通过时末行为：
 
-    RESULT: PASS files=<n> png=3 mmd=3 hashes=<n> docs=3 diagrams_mode=prebuilt
+    RESULT: PASS files=<n> controlled=<n> png=3 mmd=3 bound=3 hashes=<n> docs=3 diagrams_mode=prebuilt
+
+其中 files 是入库文件总数，controlled 是清单逐项列出的受控文件数；两者关系固定为
+files = controlled + 1（README.md 自身不列入清单，避免自引用），测试会断言这个口径。
 """
 
 from __future__ import annotations
@@ -22,6 +27,10 @@ from __future__ import annotations
 import hashlib
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from verify_diagram_sources import DiagramSourceError, verify_diagrams  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
@@ -147,7 +156,7 @@ def check_docs() -> int:
     return 3
 
 
-def verify() -> tuple[int, int, int, int, int]:
+def verify() -> tuple[int, int, int, int, int, int]:
     rows = parse_manifest(README.read_text(encoding="utf-8"))
     seen: set[str] = set()
     for rel, size, dims, digest, _desc in rows:
@@ -182,18 +191,21 @@ def verify() -> tuple[int, int, int, int, int]:
         png_size(ROOT / rel)
 
     docs = check_docs()
+    bound = verify_diagrams()
     hashes = sum(1 for _r, _s, _d, digest, _x in rows if digest and digest != "—")
-    return len(rows), len(pngs), len(mmds), docs, hashes
+    return len(rows), len(pngs), len(mmds), docs, hashes, bound
 
 
 def main() -> int:
     try:
-        files, pngs, mmds, docs, hashes = verify()
-    except Mismatch as exc:
+        controlled, pngs, mmds, docs, hashes, bound = verify()
+    except (Mismatch, DiagramSourceError) as exc:
         print("FAIL: " + str(exc), file=sys.stderr)
         return 1
-    print("RESULT: PASS files=" + str(files) + " png=" + str(pngs)
-          + " mmd=" + str(mmds) + " hashes=" + str(hashes) + " docs=" + str(docs)
+    files = controlled + 1  # README.md 自身不列入清单，避免自引用
+    print("RESULT: PASS files=" + str(files) + " controlled=" + str(controlled)
+          + " png=" + str(pngs) + " mmd=" + str(mmds) + " bound=" + str(bound)
+          + " hashes=" + str(hashes) + " docs=" + str(docs)
           + " diagrams_mode=" + DIAGRAMS_MODE)
     return 0
 

@@ -49,8 +49,10 @@ class StepStatus(str, Enum):
 class QueueStatus(str, Enum):
     PENDING = "pending"
     APPROVED = "approved"
+    EXECUTING = "executing"
     REJECTED = "rejected"
     EXECUTED = "executed"
+    FAILED = "failed"
 
 
 @dataclass(frozen=True)

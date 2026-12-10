@@ -208,7 +208,7 @@ Resolved  { ledger_entry_id, amount_minor, currency, display }
 
 ### 8.2 草稿进复核队列
 
-草稿以 `publish=False` 生成，条目进入 `pending`；他人批准后变 `approved`，执行时才 `publish=True` 落正式表并置 `executed`；
+草稿以 `publish=False` 生成，条目进入 `pending`；他人批准后变 `approved`；执行线程在锁内把条目置为 `executing`，handler 以 `publish=True` 落正式表后置 `executed`；
 驳回则进入终态 `rejected`，不可再执行。发起人自批、缺审批权限点、跨组织审批都被拒绝并留痕。
 校验阶段同样先取站点交集，交集为空或目标站点不在交集内时，草稿连生成机会都没有。
 
@@ -218,10 +218,26 @@ Resolved  { ledger_entry_id, amount_minor, currency, display }
 ### 8.3 外发被拦截
 
 计划阶段 `external_send` 不触达工具，只建队列（`pending`）；未批准执行被 `item_not_approved` 挡住；
-批准后（`approved`）才执行一次并置 `executed`，驳回则停在 `rejected`；重复执行被终态挡住，不会二次外发。
+批准后（`approved`）由执行线程原子认领为 `executing`，handler 成功置 `executed`、抛错置 `failed`，驳回则停在 `rejected`；
+重复执行被终态挡住，不会二次外发。
 
 - 源文件：[`diagrams/03-external-send-blocked.mmd`](diagrams/03-external-send-blocked.mmd)
 - 渲染图：[`diagrams/03-external-send-blocked.png`](diagrams/03-external-send-blocked.png)
+
+### 8.4 复核状态机与至多一次执行
+
+状态迁移固定为 `pending -> approved | rejected` 与 `approved -> executing -> executed | failed`：
+
+```text
+pending --批准--> approved --认领--> executing --成功--> executed
+   |                    |                  `--异常--> failed
+   `--驳回--> rejected
+```
+
+执行至多一次：`executed` 与 `failed` 是终态，`executing` 中崩溃同样不自动重试，人工重新发起需新建队列条目。
+`ReviewQueue.execute()` 在同一把锁内完成「检查 `approved` → 置 `executing` → 写 `executing` 审计」，handler 在锁外调用；
+并发执行同一 `queue_id` 时只有一个线程能认领，其余得到 `item_not_approved`，handler 调用计数恒为 1。
+失败时条目落到 `failed` 并写 `failed` 审计，不回退到 `approved`，因此不存在重试导致的二次外发。
 
 ## 9. 参考实现
 
