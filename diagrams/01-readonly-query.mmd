@@ -7,8 +7,9 @@ sequenceDiagram
     participant D as 业务数据源
     participant A as 审计
     U->>R: 提交查询步骤（客户编号）
-    R->>P: 校验组织、站点与权限点
-    P-->>R: 通过（发起人权限 ∩ Agent 权限）
+    R->>P: 校验双 org 与权限点
+    P->>P: 取交集（发起人 allowed_sites ∩ Agent allowed_sites）
+    P-->>R: 通过（交集含目标站点，权限点命中）
     R->>G: invoke(crm.account.read)
     G->>D: 只读查询
     D-->>G: 客户档案

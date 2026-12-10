@@ -73,14 +73,18 @@
 输入：agent, principal, step(tool_name, payload)
 1. 查注册表      -> 未登记：denied(tool_not_registered)，终止运行
 2. 查 Agent 声明 -> 未声明：denied(tool_not_declared)，终止运行
-3. 查 org 作用域 -> 不一致：denied(org_out_of_scope)，终止运行
-4. 查 site 作用域 -> 不在允许列表：denied(site_out_of_scope)，终止运行
+3. 比双 org      -> agent.org_id != principal.org_id：denied(ORG_MISMATCH)，终止运行
+4. 取站点交集    -> 空集，或请求站点不在交集：denied(SITE_NOT_ALLOWED)，终止运行
 5. 权限点求交    -> 缺失：denied(permission_missing)，终止运行
 6. 按 side_effect 分派：
    read_only     -> 调用 handler，写 success/failed
    draft_write   -> 调用 handler(publish=False)，建队列条目，写 queued
    external_send -> 不调用 handler，建队列条目，写 queued
 ```
+
+第 4 步的站点集合是 `principal.allowed_sites ∩ agent.allowed_sites`。Agent 侧授权只是**权限上限**，
+不是权限来源：两侧必须同时覆盖目标站点。任一侧为空都是空集，空集表示全部拒绝，**绝不解释为“不限制”**；
+交集为空与“请求站点不在交集”共用同一个拒绝码，调用方无法从差异里推断授权面。
 
 顺序固定带来两个好处：拒绝码稳定可统计；越权在产生任何副作用之前就被拦下。任何一步 denied 都终止本次运行，
 不继续执行后续步骤，避免“前面失败、后面继续写”的半成品状态。
@@ -127,8 +131,8 @@
 | --- | --- | --- | --- |
 | 工具未登记 | `tool_not_registered` | 是 | 工具名 + 拒绝码 |
 | 工具未在 Agent 工具清单 | `tool_not_declared` | 是 | 工具名 + 拒绝码 |
-| 跨组织调用 | `org_out_of_scope` | 是 | 拒绝码，不回显对方组织详情 |
-| 站点不在允许列表 | `site_out_of_scope` | 是 | 拒绝码 |
+| 跨组织调用（双 org 不一致） | `ORG_MISMATCH` | 是 | 拒绝码，不回显对方组织详情 |
+| 站点不在交集内（含任一侧空集、交集为空） | `SITE_NOT_ALLOWED` | 是 | 拒绝码 |
 | 权限点缺失 | `permission_missing` | 是 | 缺失的权限点名称 |
 | 步数超限 | `max_steps_exceeded` | 是 | 计划步数与上限 |
 | 运行超时 | `run_timeout` | 是 | 超时值 |
@@ -165,6 +169,7 @@
 | 分派逻辑 | `reference/executor.py` 的 `AgentRuntime._dispatch` | `tests/test_grading.py` |
 | 状态机 | `reference/queue.py` 的 `ReviewQueue` | `tests/test_queue.py` |
 | 拒绝留痕 | `reference/executor.py` 的 `_record`、`reference/queue.py` 的 `_guard` | `tests/test_permissions.py`、`tests/test_queue.py` |
+| 权限与站点求交 | `reference/permissions.py` 的 `resolve_scope` | `tests/test_permissions.py` |
 
 ## 十二、评审检查清单
 

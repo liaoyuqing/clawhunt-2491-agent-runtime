@@ -3,6 +3,57 @@
 面向单组织私有化部署的 Agent 运行时设计草案，覆盖 Agent 定义、工具注册与分级、权限继承、金额引用、
 审计留痕与模型接入六部分，并附一个只用 Python 标准库实现的可运行骨架，用来证明规则可实现、拒绝路径真实存在。
 
+## 复现清单
+
+本节列出仓库全部受控文件（33 个：路径、字节数、尺寸与 sha256 前 16 位），并给出三条复现命令与期望末行。
+`scripts/verify_artifacts.py` 以本表为唯一事实源逐项核对；README.md 自身不列入（写入自己的字节数会自引用），可用目录遍历核对。
+
+| 路径 | 字节 | 尺寸 | sha256（前 16 位） | 说明 |
+| --- | --- | --- | --- | --- |
+| `.env.example` | 289 | — | `9afc9e9d8fe4c336` | 配置变量名示例（不含任何真实凭据） |
+| `.gitignore` | 72 | — | `4c4c166150af6960` | 忽略规则（缓存、虚拟环境、日志） |
+| `diagrams/01-readonly-query.mmd` | 725 | — | `d9cd9ca09f055406` | 只读查询时序源文件（含站点取交集一步） |
+| `diagrams/01-readonly-query.png` | 40348 | 1589×761 | `f2b6702ba6e38ccd` | 只读查询时序渲染图 |
+| `diagrams/02-draft-review-queue.mmd` | 1115 | — | `dd7d03fb92cc3168` | 草稿复核队列时序源文件（含站点取交集一步） |
+| `diagrams/02-draft-review-queue.png` | 68386 | 2012×1236 | `3722b649304a6330` | 草稿复核队列时序渲染图 |
+| `diagrams/03-external-send-blocked.mmd` | 905 | — | `f2638968e7830cce` | 外发拦截时序源文件 |
+| `diagrams/03-external-send-blocked.png` | 52102 | 1524×1070 | `8a60e6c13258944a` | 外发拦截时序渲染图 |
+| `docs/agent-runtime-architecture.md` | 15332 | — | `e474267ae05e9022` | 六部分架构正文、两方案对比与推荐、时序索引 |
+| `docs/audit-fields.md` | 7348 | — | `dcf0577328db3204` | 25 个审计字段表、状态枚举、脱敏规则与保留期 |
+| `docs/tool-grading.md` | 12195 | — | `65b64a8816674226` | 三档副作用分级、五道闸门、队列状态机与拒绝矩阵 |
+| `reference/__init__.py` | 384 | — | `3b154a0123199ecd` | 参考实现包入口 |
+| `reference/audit.py` | 4510 | — | `3f944c45ae119b70` | 审计字段常量、摘要指纹、脱敏与 JSONL 写入 |
+| `reference/demo.py` | 8895 | — | `54b6a9a031d89a85` | 端到端演示：三类行为、复核状态机、不变式自检 |
+| `reference/executor.py` | 11760 | — | `bd2e58f008eb596b` | 分级执行器：三步分派、拒绝留痕、额度与超时 |
+| `reference/model_gateway.py` | 2392 | — | `e6f812ea9b3bd988` | 模型网关配置：明文开关、密钥掩码 |
+| `reference/models.py` | 6219 | — | `360cdcacaa1c3b1e` | 枚举与数据结构、额度上限、装配期校验 |
+| `reference/money.py` | 3177 | — | `92d4edbbf4aec131` | 金额只引用台账：解析、校验与展示格式化 |
+| `reference/permissions.py` | 3915 | — | `26d9c33b0c9cb458` | 权限点求交与站点交集判定 resolve_scope |
+| `reference/queue.py` | 8201 | — | `0546a7c9af433d77` | 复核状态机：批准、驳回、执行与审批资格 |
+| `reference/registry.py` | 2757 | — | `b6271b76cb10e857` | 工具注册表：注册期强校验、外发直调拒绝 |
+| `requirements.txt` | 180 | — | `913125ebf023b9db` | 可选依赖：配图渲染用的 Playwright 版本 |
+| `scripts/render_diagrams.py` | 3060 | — | `438612bc6a48830c` | 配图渲染脚本（Playwright + Mermaid，可选工具链） |
+| `scripts/verify_artifacts.py` | 6949 | — | `cb5da9c0e8191919` | 复现清单校验器（纯标准库，核对字节、哈希、尺寸与文档锚点） |
+| `tests/support.py` | 4887 | — | `65212f4406b658c0` | 测试夹具：三档工具、发起人与复核人、内存审计 |
+| `tests/test_agent_definition.py` | 2710 | — | `b8f51a68b190b2ac` | Agent 定义与装配期校验用例 |
+| `tests/test_amounts.py` | 3245 | — | `f85e756e9678d7ac` | 金额只引用台账的规则用例 |
+| `tests/test_audit.py` | 3591 | — | `9f57fe3f4ae635d4` | 审计字段、顺序、脱敏与保留用例 |
+| `tests/test_docs.py` | 5544 | — | `6a56bbfd42b23b0e` | 文档章节、字段表、时序图产物与清单一致性用例 |
+| `tests/test_grading.py` | 6783 | — | `5c320cc86bf7b741` | 三档分级、注册期校验、直调拒绝与额度用例 |
+| `tests/test_model_gateway.py` | 2211 | — | `41ab5b347465e7e0` | 网关配置、明文开关与密钥掩码用例 |
+| `tests/test_permissions.py` | 7042 | — | `809844123346bfc0` | 权限点求交、站点交集、双 org 一致与越权留痕用例 |
+| `tests/test_queue.py` | 4815 | — | `a97666e3be32d6be` | 复核队列状态机与审批资格用例 |
+
+### 三条复现命令与期望末行
+
+在仓库根目录裸跑（不设任何业务环境变量），三条命令退出码均为 0：
+
+| 命令 | 期望末行 |
+| --- | --- |
+| `python -m unittest discover -s tests` | `OK`（上一行为 `Ran 89 tests`） |
+| `python -m reference.demo` | `demo_ok time=<UTC 时间戳>`（行首固定为 `demo_ok`） |
+| `python scripts/verify_artifacts.py` | `RESULT: PASS files=33 png=3 mmd=3 hashes=33 docs=3` |
+
 ## 仓库结构
 
 ```text
@@ -70,7 +121,7 @@ python scripts/render_diagrams.py --mermaid-js node_modules/mermaid/dist/mermaid
 
 1. 工具的执行路径由注册期的副作用等级决定，运行时不能临时升降级；
 2. `external_send` 永不自动执行，只能进复核队列并由非发起人人工确认；
-3. 有效权限 = 发起人权限 ∩ Agent 声明权限，缺一即拒绝；
+3. 有效权限与有效站点都取交集：发起人授权 ∩ Agent 授权，任一侧为空即拒绝，Agent 只是权限上限；
 4. 金额只引用已审核台账，运行时不提供加减乘除；
 5. 每个被拒绝的步骤都写审计，拒绝码稳定、可统计。
 

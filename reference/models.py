@@ -55,16 +55,26 @@ class QueueStatus(str, Enum):
 
 @dataclass(frozen=True)
 class Principal:
-    """发起人身份。权限点由上游身份服务下发，本模块只做求交与作用域校验。"""
+    """发起人身份。权限点与授权站点由上游身份服务下发，本模块只做求交与作用域校验。
+
+    `site_id` 是本次请求的目标站点，`allowed_sites` 是该主体被 IAM 授权的站点集合。
+    两者都不参与「补全」：Agent 侧授权只作为上限，必须与这里求交，空集即全部拒绝。
+    """
 
     actor_id: str
     org_id: str
     site_id: str | None = None
     permission_points: frozenset[str] = frozenset()
+    allowed_sites: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not self.actor_id or not self.org_id:
             raise ValueError("actor_id 与 org_id 不能为空")
+        if self.site_id is not None and not self.site_id.strip():
+            raise ValueError("site_id 不能为空串")
+        for site in self.allowed_sites:
+            if not site.strip():
+                raise ValueError("allowed_sites 不能含空值")
 
 
 @dataclass(frozen=True)
@@ -168,4 +178,3 @@ class RunReport:
     queue_ids: list[str]
     audit_count: int = 0
     deny_code: str | None = None
-

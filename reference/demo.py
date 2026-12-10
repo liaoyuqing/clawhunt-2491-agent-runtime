@@ -132,14 +132,21 @@ def main() -> int:
         org_id=ORG_ID,
         site_id=SITE_ID,
         permission_points=frozenset({"crm.account.read", "quote.draft.write", "mail.external.send"}),
+        allowed_sites=frozenset({SITE_ID}),
     )
     reviewer = Principal(
         actor_id="user-review-07",
         org_id=ORG_ID,
         site_id=SITE_ID,
         permission_points=frozenset({"quote.draft.write.approve", "mail.external.send.approve"}),
+        allowed_sites=frozenset({SITE_ID}),
     )
-    auditor = Principal(actor_id="user-audit-03", org_id=ORG_ID, site_id=SITE_ID)
+    auditor = Principal(
+        actor_id="user-audit-03",
+        org_id=ORG_ID,
+        site_id=SITE_ID,
+        allowed_sites=frozenset({SITE_ID}),
+    )
 
     print("== 1. 提交计划（3 步，全部在 Agent 声明范围内） ==")
     steps = [
@@ -233,4 +240,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

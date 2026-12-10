@@ -24,6 +24,8 @@ from reference.registry import ToolRegistry  # noqa: E402
 
 ORG = "org-test-001"
 SITE = "site-test-a"
+SITE_B = "site-test-b"
+SITES = frozenset({SITE})
 TOOLS = ("data.read", "draft.create", "mail.send", "data.boom")
 INITIATOR_POINTS = frozenset({"data.read", "draft.write", "mail.send"})
 REVIEWER_POINTS = frozenset({"draft.write.approve", "mail.send.approve"})
@@ -52,8 +54,8 @@ class Env:
         }
         kwargs.update(agent_kwargs or {})
         self.agent = AgentSpec(**kwargs)
-        self.principal = Principal("user-init-1", ORG, SITE, INITIATOR_POINTS)
-        self.reviewer = Principal("user-review-1", ORG, SITE, REVIEWER_POINTS)
+        self.principal = Principal("user-init-1", ORG, SITE, INITIATOR_POINTS, SITES)
+        self.reviewer = Principal("user-review-1", ORG, SITE, REVIEWER_POINTS, SITES)
 
     def _register_tools(self) -> None:
         def read_handler(payload, context):
@@ -136,4 +138,3 @@ def draft_step(**payload) -> StepRequest:
 
 def send_step(**payload) -> StepRequest:
     return StepRequest("mail.send", payload)
-

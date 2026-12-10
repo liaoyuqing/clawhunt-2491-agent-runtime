@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from support import Env, send_step  # noqa: E402
+from support import Env, SITE, SITES, send_step  # noqa: E402
 from reference.models import Principal, QueueStatus  # noqa: E402
 from reference.queue import QueueError, QueueStateError, ReviewExecutionError  # noqa: E402
 
@@ -52,7 +52,7 @@ class QueueTest(unittest.TestCase):
         self.assertIs(self.item.status, QueueStatus.PENDING)
 
     def test_approver_without_approve_point_is_refused(self):
-        auditor = Principal("user-audit", "org-test-001", "site-test-a", frozenset())
+        auditor = Principal("user-audit", "org-test-001", SITE, frozenset(), SITES)
         with self.assertRaises(QueueStateError) as ctx:
             self.env.queue.approve(self.item.queue_id, auditor)
         self.assertEqual(ctx.exception.code, "approver_permission_missing")
@@ -60,7 +60,7 @@ class QueueTest(unittest.TestCase):
 
     def test_approver_from_other_org_is_refused(self):
         outsider = Principal(
-            "user-out", "org-other", "site-test-a", frozenset({"mail.send.approve"})
+            "user-out", "org-other", SITE, frozenset({"mail.send.approve"}), SITES
         )
         with self.assertRaises(QueueStateError) as ctx:
             self.env.queue.approve(self.item.queue_id, outsider)

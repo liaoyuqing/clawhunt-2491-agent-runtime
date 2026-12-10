@@ -47,7 +47,7 @@ Agent 是一份**声明式配置**，不含可执行代码。运行时按定义�
 | `model_alias` | string | 是 | 无 | 模型别名，不是地址也不是密钥 |
 | `tools` | string[] | 是 | 无 | 允许调用的工具名，必须已在注册表登记；去重后不得为空 |
 | `permission_points` | string[] | 是 | 无 | Agent 自身具备的权限点，参与与发起人的求交 |
-| `allowed_sites` | string[] | 否 | 空表示不限 | 允许操作的站点；空列表与缺省都表示不限，显式 `[""]` 视为非法 |
+| `allowed_sites` | string[] | 否 | 空表示没有站点 | Agent 被授权的站点集合；也是权限上限，必须与发起人授权求交。空列表与缺省都是空集（全部拒绝），不是“不限制”，显式 `[""]` 视为非法 |
 | `max_steps` | integer | 否 | 10 | 单次运行最大步数，取值 1–50 |
 | `run_timeout_s` | number | 否 | 120.0 | 单次运行墙钟上限，取值 1–600 |
 | `token_budget` | integer | 否 | 20000 | 单次运行 token 预算，取值 1–200000 |
@@ -85,28 +85,41 @@ Agent 是一份**声明式配置**，不含可执行代码。运行时按定义�
 
 | 主体 | 提供什么 | 缺失后果 |
 | --- | --- | --- |
-| 发起人（S2-IAM） | `actor_id`、`org_id`、`site_id`、权限点集合 | 身份无效则整个运行拒绝 |
-| Agent 定义 | Agent 自身权限点集合、允许站点 | 装配期即校验 |
+| 发起人（S2-IAM） | `actor_id`、`org_id`、`site_id`（本次请求站点）、`allowed_sites`（该主体被授权的站点集合）、权限点集合 | 身份无效、站点集合为空或目标站点未获授权，整个运行拒绝 |
+| Agent 定义 | Agent 自身权限点集合、`allowed_sites`（Agent 被授权的站点集合） | 装配期即校验 |
 | 工具注册表 | 该工具要求的最小权限点 | 调用期校验 |
 
-有效权限点按下式求交，**不是并集**：
+有效权限点与有效站点都按下式求交，**不是并集，也不接受任何一侧的兜底**：
 
 ```text
-effective = principal.permission_points ∩ agent.permission_points
-允许调用 iff tool.permission_point ∈ effective
+effective_points = principal.permission_points ∩ agent.permission_points
+effective_sites  = principal.allowed_sites   ∩ agent.allowed_sites
+允许调用 iff principal.org_id == agent.org_id
+        且 principal.site_id ∈ effective_sites
+        且 tool.permission_point ∈ effective_points
 ```
 
 求交的意图是：发起人再高的权限，也不能让一个只被授权“读客户”的 Agent 去发邮件；
 Agent 再全能，也不能替一个没有该权限的发起人越权。
 
-作用域校验：`principal.org_id` 必须等于 `agent.org_id`；`agent.allowed_sites` 非空时，
-`principal.site_id` 必须在列表内。跨组织与跨站点都在调用前拦截，不依赖下游系统兜底。
+**Agent 只是权限上限，不是权限来源。** Agent 定义里的 `org_id` 与 `allowed_sites` 描述的是“最多能做到
+哪里”，不能替发起人取得他本来没有的站点；反过来，发起人自己的授权也放大不了 Agent 的范围。两侧必须
+同时覆盖目标站点，缺任何一侧都拒绝——否则一个在某站点有本地权限的主体，就能借一个未被授予该站点的
+Agent 完成操作，这正是 confused deputy 越权。
 
-拒绝顺序固定为：工具未登记 → 工具未声明 → 跨组织 → 跨站点 → 权限点缺失。
+`allowed_sites` 为空表示**没有任何站点**，等价于全部拒绝，绝不解释为“不限制”。三种情况——两侧都为空、
+只有一侧为空、两侧都非空但交集为空——结果都是同一个空集：`resolve_scope` 返回的 `allowed_sites` 为空，
+请求被 403 拒绝（`SITE_NOT_ALLOWED`）。所以不存在“没填就是全放开”的兜底语义。
+
+判定顺序：先比 `principal.org_id` 与 `agent.org_id`，不一致返回 `ORG_MISMATCH`（403）；再求站点交集，
+目标站点不在交集内（含交集为空、请求未带站点）返回 `SITE_NOT_ALLOWED`（403）；最后才看权限点。
+跨组织与跨站点都在调用前拦截，不依赖下游系统兜底。
+
+拒绝顺序固定为：工具未登记 → 工具未声明 → 组织不一致 → 站点不在交集 → 权限点缺失。
 顺序固定使拒绝码可统计，也保证“越权”永远先于“参数错误”被报出。
 
-与 IAM 的对接契约（本草案只约定形状，不实现 IAM）：运行时接收一个已验签的身份对象，
-不自行解析令牌、不缓存授权结果；每次运行开始取一次快照，运行中途授权变更不改变本次运行，
+与 IAM 的对接契约（本草案只约定形状，不实现 IAM）：运行时接收一个已验签的身份对象，`allowed_sites`
+由 IAM 下发，运行时只求交、不推导、不缓存；每次运行开始取一次快照，运行中途授权变更不改变本次运行，
 下一次运行重新取快照。
 
 ## 4. 金额规则
@@ -188,7 +201,8 @@ Resolved  { ledger_entry_id, amount_minor, currency, display }
 
 ### 8.1 只读查询
 
-调用方 → 运行时 → 权限校验 → 注册表 → 数据源，全程无写副作用，失败只留审计不重试。
+调用方 → 运行时 → 权限校验（双 org 一致 → 站点取交集 → 权限点）→ 注册表 → 数据源，
+全程无写副作用，失败只留审计不重试。
 
 - 源文件：[`diagrams/01-readonly-query.mmd`](diagrams/01-readonly-query.mmd)
 - 渲染图：[`diagrams/01-readonly-query.png`](diagrams/01-readonly-query.png)
@@ -197,6 +211,7 @@ Resolved  { ledger_entry_id, amount_minor, currency, display }
 
 草稿以 `publish=False` 生成，条目进入 `pending`；他人批准后变 `approved`，执行时才 `publish=True` 落正式表并置 `executed`；
 驳回则进入终态 `rejected`，不可再执行。发起人自批、缺审批权限点、跨组织审批都被拒绝并留痕。
+校验阶段同样先取站点交集，交集为空或目标站点不在交集内时，草稿连生成机会都没有。
 
 - 源文件：[`diagrams/02-draft-review-queue.mmd`](diagrams/02-draft-review-queue.mmd)
 - 渲染图：[`diagrams/02-draft-review-queue.png`](diagrams/02-draft-review-queue.png)

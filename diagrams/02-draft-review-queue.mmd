@@ -8,8 +8,9 @@ sequenceDiagram
     participant V as 复核人
     participant A as 审计
     U->>R: 提交草稿步骤（报价参数与台账引用）
-    R->>P: 校验权限点 quote.draft.write
-    P-->>R: 通过
+    R->>P: 校验双 org 与权限点 quote.draft.write
+    P->>P: 取交集（发起人 allowed_sites ∩ Agent allowed_sites）
+    P-->>R: 通过（交集含站点，权限点命中）
     R->>G: invoke(quote.draft.create, publish=False)
     G-->>R: 草稿 draft-0001
     R->>Q: create(item)

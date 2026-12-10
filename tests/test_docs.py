@@ -120,8 +120,20 @@ class DocsTest(unittest.TestCase):
 
     def test_readme_lists_reproduction_commands(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        for command in ("python -m reference.demo", "python -m unittest discover -s tests -v"):
+        for command in (
+            "python -m reference.demo",
+            "python -m unittest discover -s tests -v",
+            "python scripts/verify_artifacts.py",
+        ):
             self.assertIn(command, text)
+
+    def test_permission_semantics_are_documented(self):
+        architecture = ARCHITECTURE.read_text(encoding="utf-8")
+        grading = GRADING.read_text(encoding="utf-8")
+        for token in ("SITE_NOT_ALLOWED", "ORG_MISMATCH", "Agent 只是权限上限"):
+            self.assertIn(token, architecture)
+        for token in ("SITE_NOT_ALLOWED", "ORG_MISMATCH", "五道闸门"):
+            self.assertIn(token, grading)
 
     def test_docs_do_not_use_placeholder_markers(self):
         markers = ("TO" + "DO", "FIX" + "ME", "待" + "补充")
@@ -133,4 +145,3 @@ class DocsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
