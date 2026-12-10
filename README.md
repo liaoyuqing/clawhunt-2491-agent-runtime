@@ -104,7 +104,7 @@ python -m unittest discover -s tests -v
 | [`docs/audit-fields.md`](docs/audit-fields.md) | 25 个审计字段、状态枚举、脱敏规则、保留期 |
 | [`docs/diagrams.md`](docs/diagrams.md) | 时序图预置产物与重生成工具链（版本钉死、实测记录） |
 
-建议按“架构 → 分级 → 审计”的顺序阅读；每份文档末尾都给出对应的代码位置与守护测试。
+建议按“架构 → 分级 → 审计”的顺序阅读；三份设计文档末尾都给出对应的代码位置与守护测试，`docs/diagrams.md` 则说明配图的来源与重生成。
 
 ## 时序图
 
