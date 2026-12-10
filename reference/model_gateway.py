@@ -1,6 +1,7 @@
 """模型接入配置：私有部署或境内合规网关。
 
 地址与密钥只从环境变量读取，不写配置文件、不落库、不进日志；
+地址只接受 https，明文 http 在加载期直接拒绝，不提供任何放行开关；
 日志与审计只允许输出掩码后的布尔存在性，不输出密钥本身。
 """
 
@@ -13,7 +14,6 @@ from typing import Mapping
 ENV_BASE_URL = "MODEL_GATEWAY_BASE_URL"
 ENV_API_KEY = "MODEL_GATEWAY_API_KEY"
 ENV_MODEL_ID = "MODEL_ID"
-ENV_ALLOW_PLAINTEXT = "MODEL_GATEWAY_ALLOW_PLAINTEXT"
 MASKED = "***"
 
 
@@ -51,10 +51,10 @@ def load(env: Mapping[str, str] | None = None) -> GatewayConfig:
     if missing:
         raise GatewayConfigError("缺少环境变量: " + ",".join(missing))
     base_url = source[ENV_BASE_URL].strip().rstrip("/")
-    if not (base_url.startswith("https://") or base_url.startswith("http://")):
-        raise GatewayConfigError("网关地址必须是 http(s) 绝对地址")
-    if base_url.startswith("http://") and source.get(ENV_ALLOW_PLAINTEXT) != "1":
-        raise GatewayConfigError("非 https 地址需显式设置 " + ENV_ALLOW_PLAINTEXT + "=1")
+    if base_url.startswith("http://"):
+        raise GatewayConfigError("网关地址必须使用 https，拒绝明文 http")
+    if not base_url.startswith("https://"):
+        raise GatewayConfigError("网关地址必须是 https 绝对地址")
     return GatewayConfig(base_url=base_url, model_id=source[ENV_MODEL_ID].strip(), api_key=source[ENV_API_KEY].strip())
 
 
@@ -65,4 +65,3 @@ def health(env: Mapping[str, str] | None = None) -> dict[str, object]:
         return {"ok": True, "config": load(env).describe()}
     except GatewayConfigError as exc:
         return {"ok": False, "error": str(exc)}
-

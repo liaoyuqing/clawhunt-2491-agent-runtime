@@ -29,14 +29,24 @@ class GatewayTest(unittest.TestCase):
             model_gateway.load(env)
         self.assertIn("MODEL_ID", str(ctx.exception))
 
-    def test_plaintext_gateway_requires_explicit_flag(self):
+    def test_http_gateway_is_rejected_even_with_legacy_flag(self):
         env = dict(GOOD_ENV)
         env["MODEL_GATEWAY_BASE_URL"] = "http://gateway.internal.example"
+        with self.assertRaises(model_gateway.GatewayConfigError) as ctx:
+            model_gateway.load(env)
+        self.assertIn("https", str(ctx.exception))
+        # 历史部署可能残留该变量：即使设为 1 也不得放行，且模块里已无对应常量。
+        env["MODEL_GATEWAY_ALLOW_PLAINTEXT"] = "1"
         with self.assertRaises(model_gateway.GatewayConfigError):
             model_gateway.load(env)
-        env["MODEL_GATEWAY_ALLOW_PLAINTEXT"] = "1"
+        self.assertFalse(hasattr(model_gateway, "ENV_ALLOW_PLAINTEXT"))
+
+    def test_https_gateway_loads_and_normalises_url(self):
+        env = dict(GOOD_ENV)
+        env["MODEL_GATEWAY_BASE_URL"] = "  https://gateway.internal.example/v1/  "
         config = model_gateway.load(env)
-        self.assertTrue(config.base_url.startswith("http://"))
+        self.assertEqual(config.base_url, "https://gateway.internal.example/v1")
+        self.assertNotIn("http://", config.base_url)
 
     def test_key_never_appears_in_repr_or_describe(self):
         config = model_gateway.load(GOOD_ENV)

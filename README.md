@@ -11,7 +11,7 @@
 
 | 路径 | 字节 | 尺寸 | sha256（前 16 位） | 说明 |
 | --- | --- | --- | --- | --- |
-| `.env.example` | 289 | — | `9afc9e9d8fe4c336` | 配置变量名示例（不含任何真实凭据） |
+| `.env.example` | 182 | — | `9ccd7b87a42de39b` | 配置变量名示例（不含任何真实凭据） |
 | `.gitattributes` | 19 | — | `d60f352d0db1404c` | 行尾归一规则：任意平台检出均为 LF，复现清单的字节数才可核对 |
 | `.gitignore` | 72 | — | `4c4c166150af6960` | 忽略规则（缓存、虚拟环境、日志） |
 | `diagrams/01-readonly-query.mmd` | 725 | — | `d9cd9ca09f055406` | 只读查询时序源文件（含站点取交集一步） |
@@ -20,7 +20,7 @@
 | `diagrams/02-draft-review-queue.png` | 68386 | 2012×1236 | `3722b649304a6330` | 草稿复核队列时序渲染图 |
 | `diagrams/03-external-send-blocked.mmd` | 905 | — | `f2638968e7830cce` | 外发拦截时序源文件 |
 | `diagrams/03-external-send-blocked.png` | 52102 | 1524×1070 | `8a60e6c13258944a` | 外发拦截时序渲染图 |
-| `docs/agent-runtime-architecture.md` | 15332 | — | `e474267ae05e9022` | 六部分架构正文、两方案对比与推荐、时序索引 |
+| `docs/agent-runtime-architecture.md` | 15279 | — | `a234faa39c7dd2f1` | 六部分架构正文、两方案对比与推荐、时序索引 |
 | `docs/audit-fields.md` | 7348 | — | `dcf0577328db3204` | 25 个审计字段表、状态枚举、脱敏规则与保留期 |
 | `docs/diagrams.md` | 4673 | — | `185ae2568a963895` | 时序图预置产物说明与重生成工具链（版本钉死、实测记录） |
 | `docs/tool-grading.md` | 12195 | — | `65b64a8816674226` | 三档副作用分级、五道闸门、队列状态机与拒绝矩阵 |
@@ -28,7 +28,7 @@
 | `reference/audit.py` | 4510 | — | `3f944c45ae119b70` | 审计字段常量、摘要指纹、脱敏与 JSONL 写入 |
 | `reference/demo.py` | 8895 | — | `54b6a9a031d89a85` | 端到端演示：三类行为、复核状态机、不变式自检 |
 | `reference/executor.py` | 11760 | — | `bd2e58f008eb596b` | 分级执行器：三步分派、拒绝留痕、额度与超时 |
-| `reference/model_gateway.py` | 2392 | — | `e6f812ea9b3bd988` | 模型网关配置：明文开关、密钥掩码 |
+| `reference/model_gateway.py` | 2339 | — | `3c6f6e2a2476972e` | 模型网关配置：只允许 https、密钥掩码 |
 | `reference/models.py` | 6219 | — | `360cdcacaa1c3b1e` | 枚举与数据结构、额度上限、装配期校验 |
 | `reference/money.py` | 3177 | — | `92d4edbbf4aec131` | 金额只引用台账：解析、校验与展示格式化 |
 | `reference/permissions.py` | 3915 | — | `26d9c33b0c9cb458` | 权限点求交与站点交集判定 resolve_scope |
@@ -44,7 +44,7 @@
 | `tests/test_audit.py` | 3591 | — | `9f57fe3f4ae635d4` | 审计字段、顺序、脱敏与保留用例 |
 | `tests/test_docs.py` | 6508 | — | `af0da91f0ecde43e` | 文档章节、字段表、时序图产物、渲染工具链说明与清单一致性用例 |
 | `tests/test_grading.py` | 6783 | — | `5c320cc86bf7b741` | 三档分级、注册期校验、直调拒绝与额度用例 |
-| `tests/test_model_gateway.py` | 2211 | — | `41ab5b347465e7e0` | 网关配置、明文开关与密钥掩码用例 |
+| `tests/test_model_gateway.py` | 2805 | — | `e57045015c5fe754` | 网关配置、http 一律拒绝与密钥掩码用例 |
 | `tests/test_permissions.py` | 7042 | — | `809844123346bfc0` | 权限点求交、站点交集、双 org 一致与越权留痕用例 |
 | `tests/test_queue.py` | 4815 | — | `a97666e3be32d6be` | 复核队列状态机与审批资格用例 |
 
@@ -54,7 +54,7 @@
 
 | 命令 | 期望末行 |
 | --- | --- |
-| `python -m unittest discover -s tests` | `OK`（上一行为 `Ran 91 tests`） |
+| `python -m unittest discover -s tests` | `OK`（上一行为 `Ran 92 tests`） |
 | `python -m reference.demo` | `demo_ok time=<UTC 时间戳>`（行首固定为 `demo_ok`） |
 | `python scripts/verify_artifacts.py` | `RESULT: PASS files=36 png=3 mmd=3 hashes=36 docs=3 diagrams_mode=prebuilt` |
 
