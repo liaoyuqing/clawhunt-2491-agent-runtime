@@ -4,15 +4,17 @@
 
     python scripts/verify_artifacts.py
 
-校验四件事：
+校验五件事：
 1. 清单里的每个文件都存在，字节数与 sha256（前 16 位）与清单一致；
 2. 仓库里没有清单之外的受控文件（README 自身不列入，避免自引用）；
 3. 三张 PNG 的 IHDR 宽高与清单一致，三份 Mermaid 源文件都在；
 4. 三份文档的关键锚点仍在：架构六部分、分级五道闸门与拒绝矩阵、审计 25 字段表。
+5. 图产物校验全程不依赖 Playwright：只读 PNG 头部与清单里的字节/哈希，末行标注
+   diagrams_mode=prebuilt，表示校验的是仓库内已提交的预置图（不重新渲染）。
 
 任何一项不一致都只打印第一处差异，退出码非 0。全部通过时末行为：
 
-    RESULT: PASS files=<n> png=3 mmd=3 hashes=<n> docs=3
+    RESULT: PASS files=<n> png=3 mmd=3 hashes=<n> docs=3 diagrams_mode=prebuilt
 """
 
 from __future__ import annotations
@@ -43,6 +45,9 @@ REQUIRED_PARTS = (
 GATE_MARKS = ("①", "②", "③", "④", "⑤")
 AUDIT_FIELD_COUNT = 25
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+# 只读 PNG 头部与清单比对即可确认产物，不导入 Playwright；末行如实标注走预置图路径。
+DIAGRAMS_MODE = "prebuilt"
 
 
 class Mismatch(Exception):
@@ -188,7 +193,8 @@ def main() -> int:
         print("FAIL: " + str(exc), file=sys.stderr)
         return 1
     print("RESULT: PASS files=" + str(files) + " png=" + str(pngs)
-          + " mmd=" + str(mmds) + " hashes=" + str(hashes) + " docs=" + str(docs))
+          + " mmd=" + str(mmds) + " hashes=" + str(hashes) + " docs=" + str(docs)
+          + " diagrams_mode=" + DIAGRAMS_MODE)
     return 0
 
 

@@ -118,6 +118,23 @@ class DocsTest(unittest.TestCase):
             self.assertIn("diagrams/" + name + ".png", text)
             self.assertIn("diagrams/" + name + ".mmd", text)
 
+    def test_diagrams_doc_declares_render_toolchain(self):
+        doc = DOCS / "diagrams.md"
+        self.assertTrue(doc.is_file(), doc.name)
+        text = doc.read_text(encoding="utf-8")
+        for token in ("mermaid-cli", "playwright", "render_diagrams.py"):
+            self.assertIn(token, text)
+        self.assertIn("diagrams_mode=prebuilt", text)
+        self.assertIn("docs/diagrams.md", (ROOT / "README.md").read_text(encoding="utf-8"))
+
+    def test_optional_requirements_match_diagrams_doc(self):
+        optional = ROOT / "requirements-optional.txt"
+        self.assertTrue(optional.is_file(), optional.name)
+        pins = [line.strip() for line in optional.read_text(encoding="utf-8").splitlines()
+                if line.strip().startswith("playwright==")]
+        self.assertEqual(len(pins), 1, "requirements-optional.txt 应恰好一行 playwright 钉版本")
+        self.assertIn(pins[0], (DOCS / "diagrams.md").read_text(encoding="utf-8"))
+
     def test_readme_lists_reproduction_commands(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         for command in (
