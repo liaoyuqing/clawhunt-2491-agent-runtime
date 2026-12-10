@@ -1,0 +1,29 @@
+sequenceDiagram
+    autonumber
+    participant U as 发起人
+    participant R as Agent 运行时
+    participant P as 权限校验
+    participant G as 工具注册表
+    participant Q as 复核队列
+    participant V as 复核人
+    participant A as 审计
+    U->>R: 提交草稿步骤（报价参数与台账引用）
+    R->>P: 校验权限点 quote.draft.write
+    P-->>R: 通过
+    R->>G: invoke(quote.draft.create, publish=False)
+    G-->>R: 草稿 draft-0001
+    R->>Q: create(item)
+    Q-->>R: queue_id（pending）
+    R->>A: 写 queued 审计
+    R-->>U: 草稿已生成，等待复核
+    Q->>V: 通知复核人（必须非发起人）
+    V->>Q: approve(queue_id)
+    Q->>A: 写 approved 审计
+    Q->>G: 执行 handler(publish=True)
+    G-->>Q: 正式单据 quote-0001
+    Q->>A: 写 executed 审计
+    Q-->>V: 已发布
+    alt 发起人自批或缺少审批权限点
+        V->>Q: approve 被拒
+        Q->>A: 写 denied 审计（self_approval_forbidden）
+    end
