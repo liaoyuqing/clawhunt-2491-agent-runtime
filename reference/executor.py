@@ -2,7 +2,8 @@
 
 三条路径互斥且由注册表固定：read_only 直接执行；draft_write 只写草稿后再入队；
 external_send 连 handler 都不会被调用，只建队列条目。任何越权、未登记、超时、
-超额都 fail-closed，并写一条 denied 审计。
+超额都 fail-closed，并写一条 denied 审计；每次运行结束（含正常完成与拒绝）
+另追加唯一一行 tool_name=run.summary 的运行级汇总，step_index=0。
 """
 
 from __future__ import annotations
@@ -28,7 +29,11 @@ from .registry import ToolRegistry, UnknownTool
 
 
 class AgentRuntime:
-    """一次运行对应一个 run_id；步骤序号从 1 开始，审计与返回值共用同一编号。"""
+    """一次运行对应一个 run_id；步骤序号从 1 开始，审计与返回值共用同一编号。
+
+    每次 run 返回前写唯一一行 run.summary（step_index=0）：status 取运行终态，
+    tokens_in/out 取本次运行此前所有审计行的合计，duration_ms 取整次运行单调时钟差。
+    """
 
     def __init__(
         self,
@@ -45,6 +50,8 @@ class AgentRuntime:
     def run(self, agent: AgentSpec, principal: Principal, steps: Sequence[StepRequest]) -> RunReport:
         run_id = "run-" + uuid.uuid4().hex[:12]
         report = RunReport(run_id=run_id, status="completed", steps=[], queue_ids=[])
+        run_started = self._clock()
+        run_started_at = utc_now()
         if len(steps) > agent.max_steps:
             self._record(
                 run_id=run_id,
@@ -58,9 +65,9 @@ class AgentRuntime:
             )
             report.status = "denied"
             report.deny_code = "max_steps_exceeded"
-            report.audit_count = len(self._audit.by_run(run_id))
+            report.audit_count = self._finalize_run(report, agent, principal, run_started, run_started_at)
             return report
-        deadline = self._clock() + float(agent.run_timeout_s)
+        deadline = run_started + float(agent.run_timeout_s)
         spent_tokens = 0
         for index, step in enumerate(steps, start=1):
             if self._clock() > deadline:
@@ -90,8 +97,48 @@ class AgentRuntime:
                 report.status = status.value
                 report.deny_code = deny_code
                 break
-        report.audit_count = len(self._audit.by_run(run_id))
+        report.audit_count = self._finalize_run(report, agent, principal, run_started, run_started_at)
         return report
+
+    def _finalize_run(
+        self,
+        report: RunReport,
+        agent: AgentSpec,
+        principal: Principal,
+        run_started: float,
+        run_started_at: str,
+    ) -> int:
+        """追加唯一一行 run.summary，复用既有 25 个字段，不新增字段。"""
+
+        rows = self._audit.by_run(report.run_id)
+        tokens_in = sum(int(row["tokens_in"] or 0) for row in rows)
+        tokens_out = sum(int(row["tokens_out"] or 0) for row in rows)
+        now = utc_now()
+        duration_ms = int((self._clock() - run_started) * 1000)
+        self._audit.write(build_record(
+            run_id=report.run_id,
+            step_index=0,
+            agent_id=agent.agent_id,
+            tool_name="run.summary",
+            actor_id=principal.actor_id,
+            org_id=principal.org_id,
+            site_id=principal.site_id,
+            output_summary=(
+                "运行结束：" + report.status
+                + "，steps=" + str(len(report.steps))
+                + "，queue=" + str(len(report.queue_ids))
+                + "，tokens=" + str(tokens_in + tokens_out)
+            ),
+            status=report.status,
+            deny_code=report.deny_code,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            duration_ms=duration_ms,
+            started_at=run_started_at,
+            ended_at=now,
+            model_alias=agent.model_alias,
+        ))
+        return len(self._audit.by_run(report.run_id))
 
     def invoke_direct(self, tool_name: str, payload: Mapping[str, Any], *, run_id: str = "direct") -> Any:
         """供集成方与测试使用的直调入口；外发工具仍然在这里被拒绝。"""
@@ -327,4 +374,3 @@ class AgentRuntime:
             ended_at=now,
             model_alias=agent.model_alias,
         ))
-

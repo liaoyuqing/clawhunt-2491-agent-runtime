@@ -31,7 +31,7 @@ class QueueTest(unittest.TestCase):
         self.assertIs(self.item.status, QueueStatus.EXECUTED)
         self.assertEqual(self.env.calls["send"], 1)
         statuses = [record["status"] for record in self.env.audit.records]
-        self.assertEqual(statuses, ["queued", "approved", "executing", "executed"])
+        self.assertEqual(statuses, ["queued", "completed", "approved", "executing", "executed"])
 
     def test_execute_before_approve_is_refused(self):
         with self.assertRaises(QueueStateError) as ctx:
@@ -93,7 +93,7 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "item_not_approved")
         self.assertEqual(self.env.calls["send"], 1)
         statuses = [record["status"] for record in self.env.audit.records]
-        self.assertEqual(statuses, ["queued", "approved", "executing", "failed"])
+        self.assertEqual(statuses, ["queued", "completed", "approved", "executing", "failed"])
 
     def test_execute_is_at_most_once_under_concurrent_calls(self):
         barrier = threading.Barrier(2)

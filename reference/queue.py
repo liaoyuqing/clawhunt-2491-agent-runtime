@@ -93,7 +93,7 @@ class ReviewQueue:
                 run_id=run_id,
                 step_index=step_index,
                 agent_id=agent.agent_id,
-                tool_name=spec.name,
+                tool_name=spec.tool_name,
                 side_effect=spec.side_effect,
                 dispatch_mode=spec.dispatch_mode.value,
                 permission_point=spec.permission_point,

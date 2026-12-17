@@ -82,7 +82,7 @@ class Env:
 
         self.registry.register(
             ToolSpec(
-                name="data.read",
+                tool_name="data.read",
                 side_effect=SideEffect.READ_ONLY,
                 dispatch_mode=DispatchMode.AUTO,
                 permission_point="data.read",
@@ -92,7 +92,7 @@ class Env:
         )
         self.registry.register(
             ToolSpec(
-                name="draft.create",
+                tool_name="draft.create",
                 side_effect=SideEffect.DRAFT_WRITE,
                 dispatch_mode=DispatchMode.DRAFT_ONLY,
                 permission_point="draft.write",
@@ -102,7 +102,7 @@ class Env:
         )
         self.registry.register(
             ToolSpec(
-                name="mail.send",
+                tool_name="mail.send",
                 side_effect=SideEffect.EXTERNAL_SEND,
                 dispatch_mode=DispatchMode.REVIEW_ONLY,
                 permission_point="mail.send",
@@ -112,7 +112,7 @@ class Env:
         )
         self.registry.register(
             ToolSpec(
-                name="data.boom",
+                tool_name="data.boom",
                 side_effect=SideEffect.READ_ONLY,
                 dispatch_mode=DispatchMode.AUTO,
                 permission_point="data.read",

@@ -202,6 +202,46 @@ class DocsTest(unittest.TestCase):
         for token in ("SITE_NOT_ALLOWED", "ORG_MISMATCH", "五道闸门"):
             self.assertIn(token, grading)
 
+
+    def test_architecture_documents_employee_assistant_and_butler(self):
+        text = ARCHITECTURE.read_text(encoding="utf-8")
+        for token in (
+            "### 1.1 供员工 AI 助手与管家共用",
+            "employee-ai-assistant",
+            "executive-butler",
+            "IAM 快照",
+            "agent_id",
+        ):
+            self.assertIn(token, text)
+
+    def test_architecture_documents_private_or_domestic_gateway(self):
+        text = ARCHITECTURE.read_text(encoding="utf-8")
+        for token in (
+            "私有部署",
+            "境内合规网关",
+            "不向境外发送数据",
+            "登记表",
+            "部署前检查",
+            "提示词",
+            "工具入参",
+            "审计",
+        ):
+            self.assertIn(token, text)
+
+    def test_audit_and_grading_docs_cover_run_summary_and_tool_name(self):
+        audit = AUDIT_DOC.read_text(encoding="utf-8")
+        for token in (
+            "### 运行级汇总行（run.summary）",
+            "`run.summary`",
+            "`completed`",
+            "整次运行",
+        ):
+            self.assertIn(token, audit)
+        grading = GRADING.read_text(encoding="utf-8")
+        self.assertIn("`tool_name`", grading)
+        self.assertNotIn("`name`", grading)
+        self.assertIn("tests/test_grading.py", grading)
+
     def test_docs_do_not_use_placeholder_markers(self):
         markers = ("TO" + "DO", "FIX" + "ME", "待" + "补充")
         for path in (ARCHITECTURE, GRADING, AUDIT_DOC):

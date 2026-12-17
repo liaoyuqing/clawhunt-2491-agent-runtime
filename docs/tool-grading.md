@@ -51,7 +51,7 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `name` | string | 全局唯一，形如 `域.对象.动作`，小写，至少两段 |
+| `tool_name` | string | 全局唯一，与审计字段同名，形如 `域.对象.动作`，小写，至少两段 |
 | `side_effect` | enum | `read_only` / `draft_write` / `external_send` |
 | `dispatch_mode` | enum | `auto` / `draft_only` / `review_only`，必须与等级匹配 |
 | `permission_point` | string | 调用所需最小权限点，形如 `quote.draft.write` |
@@ -60,7 +60,7 @@
 
 注册期硬校验（不通过则进程启动失败，不允许带病上线）：
 
-1. `name` 合法且不重复；
+1. `tool_name` 合法且不重复；
 2. `input_schema.type == "object"`；
 3. `dispatch_mode` 与 `side_effect` 匹配：只读只能是 `auto`，草稿只能是 `draft_only`，外发只能是 `review_only`；
 4. `permission_point` 形如 `a.b.c`，不允许空串或通配符。
@@ -177,6 +177,7 @@
 | 状态机 | `reference/queue.py` 的 `ReviewQueue` | `tests/test_queue.py` |
 | 拒绝留痕 | `reference/executor.py` 的 `_record`、`reference/queue.py` 的 `_guard` | `tests/test_permissions.py`、`tests/test_queue.py` |
 | 权限与站点求交 | `reference/permissions.py` 的 `resolve_scope` | `tests/test_permissions.py` |
+| 注册表字段命名 | `reference/models.py` 的 `ToolSpec.tool_name`、`reference/registry.py` 的 `ToolRegistry.register` | `tests/test_grading.py` |
 
 ## 十二、评审检查清单
 

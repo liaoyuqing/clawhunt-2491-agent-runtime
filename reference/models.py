@@ -81,9 +81,9 @@ class Principal:
 
 @dataclass(frozen=True)
 class ToolSpec:
-    """工具注册表条目。name 全局唯一，permission_point 是调用所需的最小权限点。"""
+    """工具注册表条目。tool_name 全局唯一，与审计字段同名；permission_point 是调用所需的最小权限点。"""
 
-    name: str
+    tool_name: str
     side_effect: SideEffect
     dispatch_mode: DispatchMode
     permission_point: str
@@ -91,8 +91,8 @@ class ToolSpec:
     summary: str = ""
 
     def __post_init__(self) -> None:
-        if not _TOOL_NAME_RE.match(self.name):
-            raise ValueError("工具名不合法: " + repr(self.name))
+        if not _TOOL_NAME_RE.match(self.tool_name):
+            raise ValueError("工具名不合法: " + repr(self.tool_name))
         if not isinstance(self.side_effect, SideEffect):
             raise ValueError("side_effect 必须是 SideEffect: " + repr(self.side_effect))
         if not isinstance(self.dispatch_mode, DispatchMode):

@@ -20,35 +20,35 @@
 | `diagrams/02-draft-review-queue.png` | 68475 | 2012×1236 | `d6baed814dadc0f5` | 草稿复核队列时序渲染图 |
 | `diagrams/03-external-send-blocked.mmd` | 905 | — | `f2638968e7830cce` | 外发拦截时序源文件 |
 | `diagrams/03-external-send-blocked.png` | 52191 | 1524×1070 | `380e47b02086ebc3` | 外发拦截时序渲染图 |
-| `docs/agent-runtime-architecture.md` | 16271 | — | `eea5fbd0738d1acf` | 六部分架构正文、两方案对比与推荐、时序与复核状态机 |
-| `docs/audit-fields.md` | 7557 | — | `4cabc76684917915` | 25 个审计字段表、含 executing/failed 的状态枚举、脱敏规则与保留期 |
+| `docs/agent-runtime-architecture.md` | 24922 | — | `55d94e45dadd4580` | 六部分架构正文、员工助手与管家共用场景、两方案对比与推荐、私有化/境内网关合规约束、时序与复核状态机 |
+| `docs/audit-fields.md` | 11634 | — | `4665b27740a6f2ea` | 25 个审计字段表、每次运行 run.summary 汇总、含 completed/executing/failed 的状态枚举、脱敏规则与保留期 |
 | `docs/diagrams.md` | 5927 | — | `fc41df83138e4b37` | 时序图预置产物、PNG 源哈希绑定与重生成工具链（版本钉死、实测记录） |
-| `docs/tool-grading.md` | 13141 | — | `99152a7fceb60028` | 三档副作用分级、五道闸门、至多一次执行的队列状态机与拒绝矩阵 |
+| `docs/tool-grading.md` | 13330 | — | `751218671c455050` | 三档副作用分级、tool_name 注册字段、五道闸门、至多一次执行的队列状态机与拒绝矩阵 |
 | `reference/__init__.py` | 384 | — | `3b154a0123199ecd` | 参考实现包入口 |
 | `reference/audit.py` | 4510 | — | `3f944c45ae119b70` | 审计字段常量、摘要指纹、脱敏与 JSONL 写入 |
-| `reference/demo.py` | 8916 | — | `4095ee5210294429` | 端到端演示：三类行为、复核状态机、不变式自检 |
-| `reference/executor.py` | 11760 | — | `bd2e58f008eb596b` | 分级执行器：三步分派、拒绝留痕、额度与超时 |
+| `reference/demo.py` | 8956 | — | `334a69a64d6b4f5e` | 端到端演示：三类行为、复核状态机、不变式自检 |
+| `reference/executor.py` | 13731 | — | `5e16e9740a650375` | 分级执行器：三步分派、拒绝留痕、额度与超时 |
 | `reference/model_gateway.py` | 2339 | — | `3c6f6e2a2476972e` | 模型网关配置：只允许 https、密钥掩码 |
-| `reference/models.py` | 6269 | — | `f97df80f5b450759` | 枚举与数据结构、额度上限、装配期校验 |
+| `reference/models.py` | 6313 | — | `e7fbcc100568d6ed` | 枚举与数据结构、额度上限、装配期校验 |
 | `reference/money.py` | 3177 | — | `92d4edbbf4aec131` | 金额只引用台账：解析、校验与展示格式化 |
-| `reference/permissions.py` | 3915 | — | `26d9c33b0c9cb458` | 权限点求交与站点交集判定 resolve_scope |
-| `reference/queue.py` | 10126 | — | `a49fe78655cc1298` | 复核状态机：批准、驳回、原子认领执行、失败终态与审批资格 |
-| `reference/registry.py` | 2757 | — | `b6271b76cb10e857` | 工具注册表：注册期强校验、外发直调拒绝 |
+| `reference/permissions.py` | 3925 | — | `f62dd5a381ac5561` | 权限点求交与站点交集判定 resolve_scope |
+| `reference/queue.py` | 10131 | — | `83a525efc3462d94` | 复核状态机：批准、驳回、原子认领执行、失败终态与审批资格 |
+| `reference/registry.py` | 2856 | — | `edbd8d6cfc2a3797` | 工具注册表：注册期强校验、外发直调拒绝 |
 | `requirements-optional.txt` | 204 | — | `d3b1f93142459c32` | 可选依赖：仅重生成配图用的 Playwright 版本（运行时与 CI 不需要） |
 | `requirements.txt` | 216 | — | `63e8cd545b05be65` | 运行时依赖说明：仅标准库，安装项为空 |
 | `scripts/render_diagrams.py` | 3360 | — | `922228c3b3e5ca0a` | 配图渲染脚本（Playwright + Mermaid，可选工具链） |
 | `scripts/stamp_diagram_sources.py` | 2969 | — | `e0e4b2fe8adb5b8b` | 为 PNG 写入 SourceSHA256 源哈希（纯标准库，幂等） |
 | `scripts/verify_artifacts.py` | 8194 | — | `5bcc8c7e92cd7681` | 复现清单校验器（纯标准库，核对字节、哈希、尺寸、文档锚点与 PNG 源哈希绑定） |
 | `scripts/verify_diagram_sources.py` | 4146 | — | `058b0ce100db2685` | PNG 与 .mmd 的离线绑定校验器（纯标准库，校验 tEXt 与 CRC） |
-| `tests/support.py` | 4887 | — | `65212f4406b658c0` | 测试夹具：三档工具、发起人与复核人、内存审计 |
+| `tests/support.py` | 4907 | — | `d43143f248e5a94f` | 测试夹具：三档工具、发起人与复核人、内存审计 |
 | `tests/test_agent_definition.py` | 2710 | — | `b8f51a68b190b2ac` | Agent 定义与装配期校验用例 |
 | `tests/test_amounts.py` | 3245 | — | `f85e756e9678d7ac` | 金额只引用台账的规则用例 |
-| `tests/test_audit.py` | 3591 | — | `9f57fe3f4ae635d4` | 审计字段、顺序、脱敏与保留用例 |
-| `tests/test_docs.py` | 8886 | — | `be660c634034406b` | 文档章节、字段表、时序图绑定、文件数口径与清单一致性用例 |
-| `tests/test_grading.py` | 6783 | — | `5c320cc86bf7b741` | 三档分级、注册期校验、直调拒绝与额度用例 |
+| `tests/test_audit.py` | 6884 | — | `fd6b71e9794230c6` | 审计字段、顺序、脱敏、保留与 run.summary 汇总用例 |
+| `tests/test_docs.py` | 10244 | — | `c4ab995cf7b25dda` | 文档章节、字段表、员工助手/管家与网关合规、时序图绑定、文件数口径与清单一致性用例 |
+| `tests/test_grading.py` | 7839 | — | `b2b01fb43f1ab0ad` | 三档分级、ToolSpec.tool_name 字段命名、注册期校验、直调拒绝与额度用例 |
 | `tests/test_model_gateway.py` | 2805 | — | `e57045015c5fe754` | 网关配置、http 一律拒绝与密钥掩码用例 |
-| `tests/test_permissions.py` | 7042 | — | `809844123346bfc0` | 权限点求交、站点交集、双 org 一致与越权留痕用例 |
-| `tests/test_queue.py` | 7066 | — | `c8f5397c72a2215e` | 复核队列状态机、并发至多一次执行与失败终态用例 |
+| `tests/test_permissions.py` | 7550 | — | `93ad6c3a83395217` | 权限点求交、站点交集、双 org 一致与越权留痕用例 |
+| `tests/test_queue.py` | 7092 | — | `f8d6999938893b00` | 复核队列状态机、并发至多一次执行与失败终态用例 |
 
 ### 三条复现命令与期望末行
 
@@ -56,7 +56,7 @@
 
 | 命令 | 期望末行 |
 | --- | --- |
-| `python -m unittest discover -s tests` | `OK`（上一行为 `Ran 96 tests`） |
+| `python -m unittest discover -s tests` | `OK`（上一行为 `Ran 102 tests`） |
 | `python -m reference.demo` | `demo_ok time=<UTC 时间戳>`（行首固定为 `demo_ok`） |
 | `python scripts/verify_artifacts.py` | `RESULT: PASS files=39 controlled=38 png=3 mmd=3 bound=3 hashes=38 docs=3 diagrams_mode=prebuilt` |
 
@@ -132,6 +132,8 @@ python -m unittest discover -s tests -v
 4. 金额只引用已审核台账，运行时不提供加减乘除；
 5. 每个被拒绝的步骤都写审计，拒绝码稳定、可统计；
 6. 复核执行至多一次：`execute()` 在锁内把 `approved` 原子认领为 `executing`，失败落到 `failed` 终态、不回退重试，不会二次外发。
+7. 审计一步一行且每次运行追加唯一一行 `run.summary`，token 合计、整次耗时与运行终态按 run 汇总；
+8. 模型网关只接受客户私有部署或境内合规网关，不向境外发送数据，提示词、工具入参与出参、审计均不得出境。
 
 ## 边界
 

@@ -48,7 +48,7 @@ class PermissionPointTest(unittest.TestCase):
         no_points = principal(actor_id="user-n", points=frozenset())
         report = self.env.run(read_step(id="a"), principal=no_points)
         self.assertEqual(report.deny_code, "permission_missing")
-        record = self.env.audit.records[-1]
+        record = self.env.audit.records[0]
         self.assertEqual(record["status"], "denied")
         self.assertEqual(record["deny_code"], "permission_missing")
         self.assertEqual(record["permission_point"], "data.read")
@@ -104,13 +104,13 @@ class ScopeIntersectionTest(unittest.TestCase):
         report = self.env.run(read_step(id="a"), agent=agent, principal=wider)
         self.assertEqual(report.status, "completed")
         self.assertEqual(self.env.calls["read"], 1)
-        self.assertEqual(self.env.audit.records[-1]["site_id"], SITE)
+        self.assertEqual(self.env.audit.records[0]["site_id"], SITE)
 
     def test_org_mismatch_is_denied_before_site(self):
         outsider = principal(actor_id="user-out", org="org-other", sites=frozenset({SITE}))
         report = self.env.run(read_step(id="a"), principal=outsider)
         self.assertEqual(report.deny_code, DENY_ORG_MISMATCH)
-        record = self.env.audit.records[-1]
+        record = self.env.audit.records[0]
         self.assertEqual(record["deny_code"], DENY_ORG_MISMATCH)
         self.assertEqual(record["status"], "denied")
         self.assertEqual(record["org_id"], "org-other")
@@ -120,15 +120,24 @@ class ScopeIntersectionTest(unittest.TestCase):
         report = self.env.run(read_step(id="a"), principal=no_site)
         self.assertEqual(report.deny_code, DENY_SITE_NOT_ALLOWED)
 
-    def test_denial_writes_exactly_one_denied_record(self):
+    def test_denial_writes_one_step_record_plus_one_run_summary(self):
         report = self.env.run(read_step(id="a"), principal=principal(sites=frozenset()))
         self.assertEqual(report.deny_code, DENY_SITE_NOT_ALLOWED)
-        self.assertEqual(len(self.env.audit.records), 1)
+        self.assertEqual(len(self.env.audit.records), 2)
         record = self.env.audit.records[0]
         self.assertEqual(record["status"], "denied")
         self.assertEqual(record["deny_code"], DENY_SITE_NOT_ALLOWED)
         self.assertEqual(record["tool_name"], "data.read")
         self.assertEqual(record["step_index"], 1)
+        summary = self.env.audit.records[1]
+        self.assertEqual(summary["tool_name"], "run.summary")
+        self.assertEqual(summary["step_index"], 0)
+        self.assertEqual(summary["status"], "denied")
+        self.assertEqual(summary["deny_code"], DENY_SITE_NOT_ALLOWED)
+        self.assertIsInstance(summary["duration_ms"], int)
+        self.assertGreaterEqual(summary["duration_ms"], 0)
+        self.assertEqual(summary["tokens_in"], 0)
+        self.assertEqual(summary["tokens_out"], 0)
 
     def test_denied_step_does_not_create_queue_item(self):
         self.env.run(draft_step(amount=1), principal=principal(points=frozenset()))

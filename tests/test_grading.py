@@ -66,7 +66,7 @@ class GradingTest(unittest.TestCase):
         with self.assertRaises(RegistrationError):
             registry.register(
                 ToolSpec(
-                    name="mail.bulk.send",
+                    tool_name="mail.bulk.send",
                     side_effect=SideEffect.EXTERNAL_SEND,
                     dispatch_mode=DispatchMode.AUTO,
                     permission_point="mail.bulk.send",
@@ -79,7 +79,7 @@ class GradingTest(unittest.TestCase):
         with self.assertRaises(RegistrationError):
             self.env.registry.register(
                 ToolSpec(
-                    name="draft.auto",
+                    tool_name="draft.auto",
                     side_effect=SideEffect.DRAFT_WRITE,
                     dispatch_mode=DispatchMode.AUTO,
                     permission_point="draft.auto",
@@ -92,7 +92,7 @@ class GradingTest(unittest.TestCase):
         with self.assertRaises(RegistrationError):
             self.env.registry.register(
                 ToolSpec(
-                    name="data.read",
+                    tool_name="data.read",
                     side_effect=SideEffect.READ_ONLY,
                     dispatch_mode=DispatchMode.AUTO,
                     permission_point="data.read",
@@ -104,7 +104,7 @@ class GradingTest(unittest.TestCase):
     def test_registry_rejects_schema_without_object_type(self):
         with self.assertRaises(ValueError):
             ToolSpec(
-                name="data.bad",
+                tool_name="data.bad",
                 side_effect=SideEffect.READ_ONLY,
                 dispatch_mode=DispatchMode.AUTO,
                 permission_point="data.read",
@@ -115,14 +115,22 @@ class GradingTest(unittest.TestCase):
         report = self.env.run(env_step("unknown.tool"))
         self.assertEqual(report.status, "denied")
         self.assertEqual(report.deny_code, "tool_not_registered")
-        self.assertEqual(self.env.audit.records[-1]["deny_code"], "tool_not_registered")
-        self.assertEqual(self.env.audit.records[-1]["status"], "denied")
+        step = self.env.audit.records[0]
+        self.assertEqual(step["tool_name"], "unknown.tool")
+        self.assertEqual(step["deny_code"], "tool_not_registered")
+        self.assertEqual(step["status"], "denied")
+        summary = self.env.audit.records[-1]
+        self.assertEqual(summary["tool_name"], "run.summary")
+        self.assertEqual(summary["status"], "denied")
+        self.assertEqual(summary["deny_code"], "tool_not_registered")
 
     def test_handler_error_is_failed_and_traced(self):
         report = self.env.run(env_step("data.boom"))
         self.assertEqual(report.status, "failed")
         self.assertEqual(report.deny_code, "tool_error")
         self.assertEqual(self.env.calls["boom"], 1)
+        self.assertEqual(self.env.audit.records[0]["status"], "failed")
+        self.assertEqual(self.env.audit.records[-1]["tool_name"], "run.summary")
         self.assertEqual(self.env.audit.records[-1]["status"], "failed")
 
     def test_max_steps_is_enforced_before_any_tool_runs(self):
@@ -149,7 +157,18 @@ class GradingTest(unittest.TestCase):
         self.assertEqual(report.status, "denied")
         self.assertEqual(report.deny_code, "run_timeout")
         self.assertEqual(self.env.calls["read"], 0)
+        summary = self.env.audit.records[-1]
+        self.assertEqual(summary["tool_name"], "run.summary")
+        self.assertEqual(summary["status"], "denied")
+        self.assertEqual(summary["deny_code"], "run_timeout")
+        self.assertEqual(summary["tokens_in"], 0)
+        self.assertEqual(summary["tokens_out"], 0)
+        self.assertEqual(summary["duration_ms"], 200000)
 
+    def test_toolspec_uses_tool_name_field(self):
+        spec = self.env.registry.get("data.read")
+        self.assertEqual(spec.tool_name, "data.read")
+        self.assertNotIn("name", spec.__dataclass_fields__)
 
 def env_step(name):
     from reference.models import StepRequest

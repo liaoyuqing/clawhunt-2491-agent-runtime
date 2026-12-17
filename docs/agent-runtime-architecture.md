@@ -62,9 +62,68 @@ Agent 是一份**声明式配置**，不含可执行代码。运行时按定义�
 生命周期：`草稿 → 评审 → 启用 → 冻结 → 下线`。冻结只禁止新建运行，已有运行可以走完；
 下线后定义保留只读快照，用于复盘历史审计。
 
+### 1.1 供员工 AI 助手与管家共用
+
+同一个 `AgentRuntime`、`ToolRegistry`、`ReviewQueue` 与 `AuditLog` 可以同时承接两类用途：**员工 AI 助手**（员工处理本人业务）与**管家**（受权为管理者准备日程、待办与会议材料）。共用的是运行时与治理链路，不是身份、工具清单或授权范围：每个用途单独声明一个 `AgentSpec`，装配、求交、复核与审计都按各自的 `agent_id` 进行。
+
+**员工 AI 助手（employee-ai-assistant）**
+
+```json
+{
+  "agent_id": "employee-ai-assistant",
+  "purpose": "员工日常业务助手：查客户、查制度、准备报价草稿与外发申请",
+  "org_id": "org-demo-001",
+  "model_alias": "private-instruct-v2",
+  "tools": ["crm.account.read", "docs.knowledge.read", "quote.draft.create", "mail.external.send"],
+  "permission_points": ["crm.account.read", "docs.knowledge.read", "quote.draft.write", "mail.external.send"],
+  "allowed_sites": ["site-demo-east"],
+  "max_steps": 8,
+  "run_timeout_s": 90.0,
+  "token_budget": 15000
+}
+```
+
+**管家（executive-butler）**
+
+```json
+{
+  "agent_id": "executive-butler",
+  "purpose": "受权为管理者准备日程、待办与会议草稿，并提交外发申请",
+  "org_id": "org-demo-001",
+  "model_alias": "private-instruct-v2",
+  "tools": ["calendar.schedule.read", "task.todo.read", "meeting.brief.draft", "mail.external.send"],
+  "permission_points": ["calendar.schedule.read", "task.todo.read", "meeting.brief.write", "mail.external.send"],
+  "allowed_sites": ["site-demo-hq"],
+  "max_steps": 8,
+  "run_timeout_s": 90.0,
+  "token_budget": 15000
+}
+```
+
+样例里的工具名与站点是按本小节用途举的示意值，启用前仍须逐个在注册表登记（含 `external_send` 的 `review_only` 校验）并由 IAM 实际授权对应站点。
+
+**发起人身份从哪里来**
+
+- 员工 AI 助手：发起人是当前登录并实际使用助手的员工本人。S2-IAM 按其会话与角色下发 `actor_id`、`org_id`、`site_id`、`allowed_sites`、`permission_points`；助手不因服务某个部门、上级或“公用”而获得额外权限。
+- 管家：能否代表管理者发起，由 S2-IAM 的验签结果决定，运行时不内置“管家=管理员”的身份。管理者本人直接下达指令时，发起人就是该管理者本人；定时汇总或经委托任务触发时，发起人是委托票据所载的主体，票据由 IAM 校验委托关系、范围与有效期后下发，运行时只信验签后的 `Principal`。若由服务账号发起，则使用 IAM 为该服务账号单独签发的 `actor_id` 与最小权限，不借用任何个人的会话或身份。
+- 两者都不从记忆、提示词或 Agent 定义里“恢复”身份；每次运行开始取一次 IAM 快照，运行中途的授权变更不改变本次运行，下一次运行重新取快照。
+
+**可用工具与权限继承差异**
+
+| 维度 | 员工 AI 助手 | 管家 |
+| --- | --- | --- |
+| 可用工具 | `crm.account.read`、`docs.knowledge.read`（只读，自动）、`quote.draft.create`（草稿，入队）、`mail.external.send`（外发，仅入队）；不含日程、待办与会议工具 | `calendar.schedule.read`、`task.todo.read`（只读，自动）、`meeting.brief.draft`（草稿，入队）、`mail.external.send`（外发，仅入队）；不含客户账户、制度检索与报价草稿工具 |
+| 权限点上限 | `crm.account.read`、`docs.knowledge.read`、`quote.draft.write`、`mail.external.send` | `calendar.schedule.read`、`task.todo.read`、`meeting.brief.write`、`mail.external.send` |
+| 站点上限 | `site-demo-east` | `site-demo-hq`（委托只覆盖总部站点时，取交集后仅保留这一站点） |
+| 权限继承与差异 | `effective_points = 发起员工权限点 ∩ Agent 声明权限点`，`effective_sites = 员工授权站点 ∩ Agent 授权站点`；不继承上级、管理员或同事的权限；员工未被授权外部发送时，即使助手声明 `mail.external.send` 也拒绝 | 同一交集公式，`∩` 的另一侧是 IAM 委托票据（或管理者本人会话）给出的权限点与站点；只在委托范围与有效期内有效，不继承管理者未委托的权限，不因“管家”称呼获得全组织范围 |
+
+- 两个 Agent 的 `tools` 与 `permission_points` 互不复用：助手声明的工具不会出现在管家定义中，反之亦然；运行时按传入的 Agent 定义逐次校验。即使两者都声明 `mail.external.send`，也各自仍要满足发起人权限点与站点交集。
+- 草稿与发布路径相同：`draft_write` 以 `publish=False` 只写草稿后入复核队列；`external_send` 不调用 handler，只建队列条目。审批人来自 IAM 独立下发的复核主体，审批权限点要求 `<permission_point>.approve` 且 `approver.actor_id != initiator.actor_id`；管家或员工助手自身都没有自批捷径。
+- 审计都在同一套 25 字段里按 `agent_id` 区分，每次运行追加一行 `run.summary`（见第 5 节与 `docs/audit-fields.md`），便于按用途分别统计 token 与耗时，又能按组织、发起人、站点合并复盘。
+
 ## 2. 工具注册表与分级
 
-注册表是运行时的唯一工具入口，条目字段：`name`、`side_effect`、`dispatch_mode`、`permission_point`、
+注册表是运行时的唯一工具入口，条目字段：`tool_name`、`side_effect`、`dispatch_mode`、`permission_point`、
 `input_schema`、`summary`。三档副作用与判定条件的完整规则见 `docs/tool-grading.md`，此处只列结论：
 
 | 等级 | 执行路径 | 是否自动 |
@@ -76,7 +135,7 @@ Agent 是一份**声明式配置**，不含可执行代码。运行时按定义�
 `dispatch_mode` 与等级强绑定：只读必须是 `auto`，草稿必须是 `draft_only`，外发必须是 `review_only`。
 注册期不匹配直接抛错终止启动，把误配挡在第一次调用之前。
 
-注册表对外只暴露两个方法：`register(spec, handler)` 与 `invoke(name, payload, context)`，
+注册表对外只暴露两个方法：`register(spec, handler)` 与 `invoke(tool_name, payload, context)`，
 其中 `invoke` 对 `external_send` 一律拒绝，集成方无法绕过运行时直调外发工具。
 
 ## 3. 权限继承与最小权限
@@ -143,13 +202,14 @@ Resolved  { ledger_entry_id, amount_minor, currency, display }
 
 ## 5. 审计字段
 
-审计是**一步一行、只追加**的 JSON Lines，字段封闭为 25 个，顺序固定，与 `reference/audit.py` 的
+审计是**一步一行 + 每次运行一行运行级汇总（`run.summary`）**、只追加的 JSON Lines，字段封闭为 25 个，顺序固定，与 `reference/audit.py` 的
 `AUDIT_FIELDS` 逐项一致。字段名、类型、必填、来源、示例与保留期的完整表格见
 [`docs/audit-fields.md`](audit-fields.md)。
 
 写入约定：
 
 - 工具返回或抛错后立即写，复核决定与执行各写一行；
+- 每次运行结束（正常完成、步骤拒绝/失败、超时或超额中止、计划级拒绝）追加唯一一行 `run.summary`：`step_index=0`，`status` 取运行终态 `completed`/`denied`/`failed`，`tokens_in`/`tokens_out` 为该 `run_id` 此前全部审计行的合计，`duration_ms` 为整次运行单调时钟耗时；复用 25 个字段，不新增字段，详见 [`docs/audit-fields.md`](audit-fields.md)；
 - 写审计失败向上抛出，业务不得继续，宁可不做也不留空白；
 - 入参出参只落摘要与摘要指纹，原文不落盘；
 - 密钥类值按键名与形态双重脱敏，替换为固定替换标记。
@@ -158,21 +218,30 @@ Resolved  { ledger_entry_id, amount_minor, currency, display }
 
 ## 6. 模型接入
 
-运行时只认**统一网关**，不直连模型厂商：
+运行时只认**统一模型网关**，不直连任何模型厂商，也不保存厂商 API Key。网关必须是**客户私有部署**（客户自有或专属环境）或**境内合规网关**（部署在境内、运营与数据流经合规评估的网关）；**不向境外发送数据**，没有境外直连、跨境代理或跨境回退路径。
 
 | 配置项 | 必填 | 说明 |
 | --- | --- | --- |
-| `MODEL_GATEWAY_BASE_URL` | 是 | 网关地址，必须为 https |
+| `MODEL_GATEWAY_BASE_URL` | 是 | 登记过的客户私有部署或境内合规网关地址，必须为 https |
 | `MODEL_GATEWAY_API_KEY` | 是 | 网关签发的调用凭据，只在进程环境变量中 |
 | `MODEL_ID` | 是 | 逻辑模型 id，由网关路由到具体版本 |
 
-约束：
+调用约束：
 
-1. 凭据不进入代码、配置仓库、日志与审计；配置对象的 `repr` 与状态接口只输出掩码；
+1. 凭据不进入代码、配置仓库、日志与审计；配置对象的 `repr`、`describe` 与 `health` 只输出掩码 `***` 与 `api_key_present`，不返回密钥；
 2. 网关地址只接受 https：任何 `http://` 一律在加载期报错，没有放行开关，也没有按环境覆盖的例外；
 3. 超时由运行时统一设置（连接 5 秒、读 60 秒），重试只对幂等的取数请求开放一次；
 4. token 计量以网关返回为准，缺失按 0 记并标记，不用本地估算替代；
 5. 网关不可用时降级为“只读工具可继续、写与外发全部暂停”，不静默重试到超时。
+
+**不得出境的数据**：提示词（系统提示词与用户消息）、模型补全与推理内容、工具入参和出参（含原文、`input_summary`/`output_summary`、摘要与指纹）、草稿与复核备注、审计记录、Agent 定义与工具清单、发起人/审批人身份与站点标识、`model_alias`、token 计量与网关调用日志，均不得发送、镜像或备份到境外。它们只能留在客户私有部署或境内合规网关及其境内运维链路；境外远程访问、境外 SaaS 模型 API、境外遥测、CDN、日志/指标采集与跨境对象存储一律禁止。
+
+**落实办法（部署方控制）**：
+
+- 网关准入登记：组织维护唯一网关登记表，逐项登记 `base_url` 域名、部署位置（客户私有或境内合规）、合规评估结论与有效期、运营责任人、批准时间与适用范围。只允许登记过的私有或境内网关地址进入配置；配置中心/发布流水线在发布前把 `MODEL_GATEWAY_BASE_URL` 与登记表比对，未登记、已过期、指向境外或归属不明即阻断发布。参考骨架的 `model_gateway.load()` 只覆盖 env 校验与 https 校验，不代替该登记表校验。
+- 部署前检查：核对网关归属与部署位置、合规评估在有效期内；解析并核对 `base_url` 域名、DNS 解析结果、TLS 证书由登记主体持有；出口代理/防火墙默认拒绝其它出站，只放行已登记网关域名的 443；确认网关、代理、日志、监控、备份均不接入境外上游或境外采集端；确认凭据只经环境变量或密钥注入，不写配置仓库与镜像。
+- 网络层纵深防御：出口防火墙/SASE 或出口代理按登记域名做 allowlist 并记录出站目标；阻断未登记域名、境外解析与境外代理。即使应用配置被误改，境外出站仍被网络策略拦截。
+- 核查与留痕：上线与每次变更后运行 `model_gateway.health()` 健康检查并复核返回的 `base_url`、`api_key_present` 与固定掩码；定期抽查出口代理/防火墙日志与网关访问日志，确认目标域名和解析地址均在登记表内且无境外访问；抽查审计记录确认无凭据原文、无未脱敏的入出参落盘；发现未登记网关、境外流量或跨境备份时，立即暂停相关调用（模型网关不可用时只读可继续、写与外发暂停）、轮换凭据并按合规事件上报，修复后重新评审才可恢复。
 
 ## 7. 两实现选项对比与推荐
 
@@ -248,11 +317,11 @@ pending --批准--> approved --认领--> executing --成功--> executed
 | `reference/models.py` | 第 1 节 | 枚举与数据结构、额度上限 |
 | `reference/permissions.py` | 第 3 节 | 权限求交与作用域检查 |
 | `reference/registry.py` | 第 2 节 | 注册期校验、直调拒绝 |
-| `reference/executor.py` | 第 2、5 节 | 三步分派、审计写入 |
+| `reference/executor.py` | 第 2、5 节 | 三步分派、审计写入、运行级汇总 `run.summary` |
 | `reference/queue.py` | 第 2 节 | 复核状态机与审批资格 |
 | `reference/money.py` | 第 4 节 | 台账引用与展示 |
 | `reference/audit.py` | 第 5 节 | 字段常量、摘要、脱敏 |
-| `reference/model_gateway.py` | 第 6 节 | 网关配置加载与健康检查 |
+| `reference/model_gateway.py` | 第 6 节 | 网关配置加载与健康检查（仅 env/https/掩码；登记表与出站 allowlist 由部署方落实） |
 
 运行方式（在仓库根目录）：
 

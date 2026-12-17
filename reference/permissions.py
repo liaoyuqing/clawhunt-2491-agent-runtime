@@ -94,8 +94,8 @@ def resolve_scope(
 def check(agent: AgentSpec, principal: Principal, tool: ToolSpec) -> Decision:
     """按「先声明、再作用域、后权限点」的顺序校验，顺序固定便于审计复现。"""
 
-    if tool.name not in agent.tools:
-        return Decision.deny("tool_not_declared", tool.name)
+    if tool.tool_name not in agent.tools:
+        return Decision.deny("tool_not_declared", tool.tool_name)
     grant = resolve_scope(principal, agent, principal.site_id)
     if not grant.allowed:
         return grant.decision

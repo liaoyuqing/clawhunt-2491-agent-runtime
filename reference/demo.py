@@ -56,7 +56,7 @@ def build_registry(ledger: money.ApprovedLedger, state: dict) -> ToolRegistry:
 
     registry.register(
         ToolSpec(
-            name="crm.account.read",
+            tool_name="crm.account.read",
             side_effect=SideEffect.READ_ONLY,
             dispatch_mode=DispatchMode.AUTO,
             permission_point="crm.account.read",
@@ -67,7 +67,7 @@ def build_registry(ledger: money.ApprovedLedger, state: dict) -> ToolRegistry:
     )
     registry.register(
         ToolSpec(
-            name="quote.draft.create",
+            tool_name="quote.draft.create",
             side_effect=SideEffect.DRAFT_WRITE,
             dispatch_mode=DispatchMode.DRAFT_ONLY,
             permission_point="quote.draft.write",
@@ -78,7 +78,7 @@ def build_registry(ledger: money.ApprovedLedger, state: dict) -> ToolRegistry:
     )
     registry.register(
         ToolSpec(
-            name="mail.external.send",
+            tool_name="mail.external.send",
             side_effect=SideEffect.EXTERNAL_SEND,
             dispatch_mode=DispatchMode.REVIEW_ONLY,
             permission_point="mail.external.send",
@@ -209,7 +209,7 @@ def main() -> int:
     try:
         ToolRegistry().register(
             ToolSpec(
-                name="mail.bulk.send",
+                tool_name="mail.bulk.send",
                 side_effect=SideEffect.EXTERNAL_SEND,
                 dispatch_mode=DispatchMode.AUTO,
                 permission_point="mail.bulk.send",
@@ -228,7 +228,7 @@ def main() -> int:
         ("人工批准前外发调用次数为 0", send_calls_before_approval == 0),
         ("人工批准前发布草稿数为 0", published_before_approval == 0),
         ("两个复核条目均已执行", draft_item.status.value == "executed" and mail_item.status.value == "executed"),
-        ("审计覆盖 3 个步骤、2 次越权拒绝、4 次复核动作与 2 次执行开始", len(audit.records) == 11),
+        ("审计覆盖 3 个步骤、1 条运行汇总、2 次越权拒绝、4 次复核动作与 2 次执行开始", len(audit.records) == 12),
     ]
     for label, ok in checks:
         print(("[ok] " if ok else "[fail] ") + label)

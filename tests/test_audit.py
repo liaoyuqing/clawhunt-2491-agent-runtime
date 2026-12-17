@@ -98,5 +98,71 @@ class AuditFieldTest(unittest.TestCase):
         self.assertTrue(set(REQUIRED_FIELDS).issubset(set(AUDIT_FIELDS)))
 
 
+    def test_run_summary_is_last_and_aggregates_tokens(self):
+        from reference.models import StepRequest
+
+        env = Env()
+        report = env.run(
+            StepRequest("data.read", {"id": "ACC-1"}, tokens_in=11, tokens_out=7),
+            StepRequest("data.read", {"id": "ACC-2"}, tokens_in=5, tokens_out=3),
+        )
+        records = env.audit.records
+        self.assertEqual(len(records), 3)
+        self.assertEqual(report.audit_count, 3)
+        self.assertEqual(report.status, "completed")
+        self.assertIsNone(report.deny_code)
+        self.assertEqual([row["step_index"] for row in records], [1, 2, 0])
+        summary = records[-1]
+        self.assertEqual(tuple(summary.keys()), AUDIT_FIELDS)
+        self.assertEqual(summary["schema_version"], "1.0")
+        self.assertEqual(summary["run_id"], report.run_id)
+        self.assertEqual(summary["step_index"], 0)
+        self.assertEqual(summary["agent_id"], "test-agent")
+        self.assertEqual(summary["tool_name"], "run.summary")
+        self.assertEqual(summary["actor_id"], "user-init-1")
+        self.assertEqual(summary["org_id"], "org-test-001")
+        self.assertEqual(summary["site_id"], "site-test-a")
+        self.assertEqual(summary["status"], "completed")
+        self.assertEqual(summary["tokens_in"], 16)
+        self.assertEqual(summary["tokens_out"], 10)
+        self.assertEqual(summary["model_alias"], "test-model")
+        self.assertIsInstance(summary["duration_ms"], int)
+        self.assertGreaterEqual(summary["duration_ms"], 0)
+        self.assertLessEqual(summary["started_at"], summary["ended_at"])
+        self.assertTrue(summary["output_summary"].startswith("运行结束：completed"))
+        for field in (
+            "side_effect", "dispatch_mode", "permission_point",
+            "input_digest", "input_summary", "output_digest",
+            "deny_code", "queue_id", "approver_id",
+        ):
+            self.assertIsNone(summary[field], field)
+
+    def test_every_run_writes_exactly_one_run_summary(self):
+        from reference.models import Principal
+
+        env = Env()
+        outsider = Principal(
+            "user-out", "org-other", "site-test-a",
+            frozenset({"data.read"}), frozenset({"site-test-a"}),
+        )
+        denied = env.run(read_step(id="ACC-1"), principal=outsider)
+        rows = env.audit.by_run(denied.run_id)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(denied.audit_count, 2)
+        summaries = [row for row in rows if row["tool_name"] == "run.summary"]
+        self.assertEqual(len(summaries), 1)
+        summary = summaries[0]
+        self.assertEqual((rows[0]["step_index"], rows[1]["step_index"]), (1, 0))
+        self.assertEqual(summary["status"], "denied")
+        self.assertEqual(summary["deny_code"], "ORG_MISMATCH")
+        self.assertEqual((summary["tokens_in"], summary["tokens_out"]), (0, 0))
+        self.assertEqual(summary["output_summary"].split("，", 1)[0], "运行结束：denied")
+        denied_run = env.run(read_step(id="ACC-2"))
+        denied_rows = env.audit.by_run(denied_run.run_id)
+        self.assertEqual(len(denied_rows), 2)
+        self.assertEqual(len([row for row in denied_rows if row["tool_name"] == "run.summary"]), 1)
+        self.assertEqual(denied_run.audit_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
